@@ -1,6 +1,7 @@
 # Sonrisa Pulse Alerts (v1 Minimal Test Build) — Step-by-Step Implementation Plan
 
 ## Goal Description
+
 Build the greenfield **Sonrisa Pulse Alerts** v1 Minimal Test Build specified in [project_spec_business_plan_v1.md](file:///Users/reddo/Work/sonrisa-pulse-alerts/docs/project_spec_business_plan_v1.md), [auth-and-integrations.md](file:///Users/reddo/Work/sonrisa-pulse-alerts/docs/auth-and-integrations.md), and the supporting documents in [docs/](file:///Users/reddo/Work/sonrisa-pulse-alerts/docs).
 
 All open design questions are now resolved. Execution is broken into **5 sequential, review-gated steps** so we never one-shot the codebase—after completing and verifying each step, work stops until you review and give the go-ahead for the next step.
@@ -14,6 +15,7 @@ All open design questions are now resolved. Execution is broken into **5 sequent
 
 > [!IMPORTANT]
 > **Gated Step-by-Step Execution Policy:**
+>
 > - **No One-Shotting:** Complete **only one step at a time**, run its verification checks, summarize what was built, and **wait for explicit user approval** before starting the next step.
 > - **Confirmed Stack & Boundaries:**
 >   1. **Monorepo (`pnpm` workspaces):** `packages/shared` (Zod + TS contract layer), `packages/db` (**Drizzle ORM** + PostgreSQL + `pg-boss` wrapper), `apps/api` (Express REST API), `apps/workers` (core pipeline workers + decoupled integration consumers), and `apps/web` (Vite + React + TypeScript + **Tailwind CSS + shadcn/ui**).
@@ -65,14 +67,18 @@ flowchart TB
 ## Gated Implementation Steps
 
 ### Step 1: Monorepo Scaffolding, Package Installation, Shared Contracts & `.env.example` Files
+
 Set up the entire workspace skeleton, install dependencies across all packages/apps (including Tailwind CSS + **shadcn/ui** foundation in `apps/web`), write documented `.env.example` files, bring up local PostgreSQL via `docker-compose.yml`, and implement the complete `packages/shared` contract layer.
 
 #### [NEW] Workspace & Tooling Root Files
+
 - [package.json](file:///Users/reddo/Work/sonrisa-pulse-alerts/package.json), [pnpm-workspace.yaml](file:///Users/reddo/Work/sonrisa-pulse-alerts/pnpm-workspace.yaml), [tsconfig.base.json](file:///Users/reddo/Work/sonrisa-pulse-alerts/tsconfig.base.json), [.gitignore](file:///Users/reddo/Work/sonrisa-pulse-alerts/.gitignore), and [vitest.workspace.ts](file:///Users/reddo/Work/sonrisa-pulse-alerts/vitest.workspace.ts).
 - [docker-compose.yml](file:///Users/reddo/Work/sonrisa-pulse-alerts/docker-compose.yml): Configures `postgres:16-alpine` (with healthcheck and persistent volume) ready immediately for local development, structured so API/worker/web container definitions plug in cleanly in Step 5.
 
 #### [NEW] Documented Environment Templates
+
 - [.env.example](file:///Users/reddo/Work/sonrisa-pulse-alerts/.env.example) (plus per-app pointers/overrides in `apps/api/.env.example`, `apps/workers/.env.example`, and `apps/web/.env.example`) with step-by-step setup comments:
+
   ```dotenv
   # ============================================================================
   # 1. Core Runtime & PostgreSQL (Used by apps/api & core pipeline workers ONLY)
@@ -125,6 +131,7 @@ Set up the entire workspace skeleton, install dependencies across all packages/a
   ```
 
 #### [NEW] Package Skeletons & Installed Dependencies
+
 - `packages/shared`: `zod`, TypeScript build + Vitest tests.
 - `packages/db`: `drizzle-orm`, `drizzle-kit`, `pg`, `pg-boss` installed and wired to `@sonrisa/shared`.
 - `apps/api`: `express`, `cors`, `cookie-parser`, `google-auth-library`, `tsx` installed with healthcheck stub (`GET /api/v1/health`).
@@ -132,6 +139,7 @@ Set up the entire workspace skeleton, install dependencies across all packages/a
 - `apps/web`: Vite + React + TypeScript + Tailwind CSS + **shadcn/ui** (`components.json`, `lib/utils.ts`, `lucide-react`, Radix primitives, `@tanstack/react-query`, `react-router-dom`) initialized and compiling cleanly.
 
 #### [NEW] Shared Contract Layer (`packages/shared/src/`)
+
 - `events.ts`: `EventCategorySchema`, `SeveritySchema`, `ConfirmationStateSchema`, `CanonicalEventSchema`, and locked-in confirmation threshold constants.
 - `rules.ts`: Flat `AlertRuleSchema` (`category`, `keywordOrTopic`, `entity`, `region`, `threshold`, `latencyOverrideSeconds`, `destinationIds`, `ruleOperatorsExt`).
 - `sources.ts`: `SourceSchema`, `WorkspaceSourceConfigSchema`, health states, and licensing fields (`licenseType`, `attributionRequired`, `attributionText`, `delayMinutes`, `redistributionAllowed`, `termsUrl`).
@@ -139,15 +147,18 @@ Set up the entire workspace skeleton, install dependencies across all packages/a
 - `auth.ts` & `admin.ts`: `WorkspaceRoleSchema`, session DTOs, `ServiceTokenScope`, `AuditLogEntry`, and `SourceGovernanceStats`.
 
 **Step 1 Verification & 🛑 Gate 1:**
+
 - Run `pnpm install`, `pnpm typecheck`, `pnpm build`, and `pnpm test` (validating shared Zod contracts).
 - **Pause and wait for your review before starting Step 2.**
 
 ---
 
 ### Step 2: Database Layer (`packages/db`) & Core Backend API (`apps/api`)
+
 Implement the PostgreSQL schema, migrations, seed script, authentication boundaries, user/admin CRUD endpoints, click-tracking redirects, core rule/confirmation evaluation services, and the scoped service-token Integration Dispatch API.
 
 #### [NEW] Drizzle Schema, Queue Wrapper & Seeder (`packages/db/src/`)
+
 - `schema.ts`:
   - Auth & access: `workspaces`, `users`, `workspace_members` (`UNIQUE(workspace_id, email)`), `app_sessions`, `service_api_keys` (SHA-256 hashed `spa_svc_...` keys with `scopes[]` and optional `workspace_id`).
   - Pipeline & governance: `sources` (including `weight` `1..10`, conditional polling headers, health status, and licensing columns), `workspace_source_configs`, `topics`, `dedup_groups`, `canonical_events`, `channel_destinations`, `alert_rules`, `alert_rule_destinations`, `alert_dispatches` (`queued` | `leased` | `sent` | `retryable_failure` | `permanent_failure`, `UNIQUE(rule_id, dedup_group_id, destination_id)`), `tracked_links`, `link_clicks`, and `admin_audit_logs`.
@@ -156,6 +167,7 @@ Implement the PostgreSQL schema, migrations, seed script, authentication boundar
 - Core domain services (reused by both API test-injector and Step 4 workers): `dedup.service.ts`, `confirmation.service.ts`, and `rule-matcher.service.ts` (strict flat matching + `RichAlertPayload` snapshot & `clickToken` generation).
 
 #### [NEW] Express Backend (`apps/api/src/`)
+
 - **Google OAuth + `AUTH_DEV_BYPASS` + Membership Middleware (`src/auth/`):**
   - `GET /api/v1/auth/google` & `/callback`, `POST /api/v1/auth/dev-login` (strictly gated by `AUTH_DEV_BYPASS=true` and `NODE_ENV !== 'production'`), `GET /api/v1/auth/me`, `POST /api/v1/auth/switch-workspace`, `POST /api/v1/auth/logout`.
   - Denies unprovisioned emails with `403 ACCESS_NOT_PROVISIONED`.
@@ -170,15 +182,18 @@ Implement the PostgreSQL schema, migrations, seed script, authentication boundar
   - `POST /api/v1/integrations/dispatches/claim` (`FOR UPDATE SKIP LOCKED` atomic lease) & `POST /api/v1/integrations/dispatches/:dispatchId/report` (handles `sent`, `retryable_failure` backoff, and `permanent_failure` destination flagging).
 
 **Step 2 Verification & 🛑 Gate 2:**
+
 - Run `docker compose up -d postgres`, `pnpm db:migrate`, `pnpm db:seed`, and Vitest suites covering confirmation math, flat rule matching, OAuth/RBAC/`AUTH_DEV_BYPASS` guards, `FOR UPDATE SKIP LOCKED` lease claiming, click redirects, and `admin_audit_logs`.
 - **Pause and wait for your review before starting Step 3.**
 
 ---
 
 ### Step 3: Web Dashboard (`apps/web` — React + Tailwind CSS + shadcn/ui)
+
 Build the complete operator and workspace web application using **shadcn/ui** components against the live Step 2 API.
 
 #### [NEW] shadcn/ui Component Suite & App Shell (`apps/web/src/`)
+
 - Install/configure shadcn components: `Button`, `Card`, `Tabs`, `Table`, `Badge`, `Dialog`, `Sheet`, `Input`, `Label`, `Select`, `Switch`, `Alert`, `DropdownMenu`, `Separator`, `Tooltip`, `Skeleton`, and `Sonner` toasts.
 - **Auth Screens:**
   - `LoginPage.tsx`: "Continue with Google" button + clearly labeled Dev Quick-Sign-In selector when `AUTH_DEV_BYPASS` is enabled on the backend.
@@ -194,39 +209,47 @@ Build the complete operator and workspace web application using **shadcn/ui** co
      - **Stats & Audit Logs:** Funnel cards (Raw → Deduped → Confirmed → Dispatched → Clicked), per-source CTR & governance table, and `admin_audit_logs` diff viewer (`ops_admin`).
 
 **Step 3 Verification & 🛑 Gate 3:**
+
 - Run `pnpm build` & `pnpm typecheck` across `apps/web`, start `apps/api` + `apps/web`, and verify login, rule creation, synthetic event confirmation (`queued` dispatches visible with zero channel consumers running), click-tracking CTR updates, and dual-role Admin tabs.
 - **Pause and wait for your review before starting Step 4.**
 
 ---
 
 ### Step 4: Core Ingestion & Evaluation Workers (`apps/workers` Core Pipeline)
+
 Build the background `ingest` and `evaluation` workers so live public feeds flow into the platform automatically.
 
 #### [NEW] Polite HTTP Poller & Free Source Adapters (`apps/workers/src/ingest/`)
+
 - `http-poller.ts`: Enforces `AbortSignal.timeout`, compliant `User-Agent` (`POLLING_USER_AGENT`), `If-None-Match` / `If-Modified-Since` (`304` short-circuit), exponential backoff with full jitter + `Retry-After` on `429`/`5xx`, and `degraded` / `quarantined` health transitions.
 - Free keyless source adapters:
   - `natural_disaster`: `usgs-earthquake.ts`, `noaa-nws.ts`, `nasa-eonet.ts`, `gdacs.ts`
   - `market_movement`: `sec-edgar.ts`, `crypto-fx.ts` (CoinGecko/Coinbase & Frankfurter), `financial-rss.ts`
   - `breaking_news`: `rss-atom.ts`, `gdelt.ts`, plus optional `newsdata.ts` (active only when `NEWSDATA_API_KEY` is provided).
-- ` evaluation/main.ts`: `pg-boss` worker consuming `event.evaluate` jobs, deduplicating, computing weighted confirmation, matching workspace rules, and writing `queued` `alert_dispatches`.
+- `evaluation/main.ts`: `pg-boss` worker consuming `event.evaluate` jobs, deduplicating, computing weighted confirmation, matching workspace rules, and writing `queued` `alert_dispatches`.
 
 **Step 4 Verification & 🛑 Gate 4:**
+
 - Run unit tests for every source adapter (using captured real feed fixtures) and polite poller backoff/ETag behavior, then run `worker:ingest` + `worker:evaluation` locally to verify live events populate the Dashboard automatically.
 - **Pause and wait for your review before starting Step 5.**
 
 ---
 
 ### Step 5: Independent Consumer Integrations (`email` & `slack`) & Docker Packaging
+
 Build the standalone Email and Slack integration consumers that talk strictly to `/api/v1/integrations/dispatches/*` using scoped service tokens, and finalize full-stack Docker Compose packaging.
 
 #### [NEW] Decoupled Integration Consumers (`apps/workers/src/integrations/`)
+
 - `consumer-runner.ts`: Generic HTTP lease/report loop configured solely with `API_BASE_URL`, `SERVICE_API_KEY`, and any `NotificationChannel` implementation (**zero `@sonrisa/db` imports**).
 - `email/email.channel.ts`: Implements `NotificationChannel` (`channelType = 'email'`) using `resend` (HTML + plain-text + required `attributionText` + tracked source URLs), falling back to structured local outbox delivery when `RESEND_API_KEY` is blank.
 - `slack/slack.channel.ts`: Implements `NotificationChannel` (`channelType = 'slack'`) using `@slack/web-api` Block Kit messages to `(slackWorkspaceId, slackChannelId)` opt-ins (or local Block Kit outbox fallback when `SLACK_BOT_TOKEN` is blank), classifying `429`/`5xx` as `retryable_failure` and `channel_not_found` / `not_in_channel` / `invalid_auth` as `permanent_failure`.
 
 #### [NEW] Full Containerization ([Dockerfile](file:///Users/reddo/Work/sonrisa-pulse-alerts/Dockerfile) & [docker-compose.yml](file:///Users/reddo/Work/sonrisa-pulse-alerts/docker-compose.yml))
+
 - Multi-stage Docker build running `postgres`, `db-migrate-seed`, `api`, `worker-ingest`, `worker-evaluation`, `worker-email`, `worker-slack`, and `web`.
 - Enforces strict secret isolation in `docker-compose.yml`: `worker-email` and `worker-slack` are never passed `DATABASE_URL`, `SESSION_SECRET`, or `GOOGLE_CLIENT_SECRET`.
 
 **Step 5 Verification & Final Walkthrough:**
+
 - Run full test suite (`pnpm typecheck && pnpm lint && pnpm test`) and bring up the full containerized stack (`docker compose up --build -d`) to verify end-to-end live ingestion → confirmation → rule matching → scoped-token HTTP claim/delivery → click redirect CTR tracking, then produce `walkthrough.md`.

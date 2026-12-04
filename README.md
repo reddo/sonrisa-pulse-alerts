@@ -4,6 +4,8 @@
 
 Built with a contract-first TypeScript monorepo architecture, the platform normalizes heterogeneous public feeds into a single **Canonical Event** model, suppresses alert spam through rolling-window deduplication and multi-source weighted confirmation, matches flat user alert rules, tracks source click-through engagement (CTR), and keeps downstream notification integrations (**Email**, **Slack**, and future channels) strictly decoupled behind scoped API contracts.
 
+📖 **New to the platform?** Read the [**User & Admin Guide (`docs/user-and-admin-guide.md`)**](./docs/user-and-admin-guide.md) for step-by-step instructions on signing in, inspecting live event clusters, creating alert rules, simulating multi-source events, and managing workspace/platform governance.
+
 ---
 
 ## Purpose & Core Capabilities (v1 Minimal Test Build)
@@ -171,8 +173,9 @@ pnpm test
 
 ## Documentation & Spec Sync
 
-Detailed architectural and product specifications live in [`docs/`](./docs):
+Detailed architectural, product, and operational guides live in [`docs/`](./docs):
 
+- [**`docs/user-and-admin-guide.md`**](./docs/user-and-admin-guide.md) — End-to-end User & Admin Guide (roles, live feeds, flat alert rules, synthetic event simulator, sources & licensing governance, channels, service keys, and troubleshooting)
 - [`docs/project_spec_business_plan_v1.md`](./docs/project_spec_business_plan_v1.md) — Product overview, confirmation policy, licensing guardrails, and engineering rules
 - [`docs/auth-and-integrations.md`](./docs/auth-and-integrations.md) — Google OAuth + `workspace_members` RBAC and API-driven channel independence
 - [`docs/index_and_architecture_overview.md`](./docs/index_and_architecture_overview.md) & [`docs/stack_and_foundations.md`](./docs/stack_and_foundations.md)
