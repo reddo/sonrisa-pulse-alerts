@@ -25,6 +25,7 @@ export const queryKeys = {
     all: () => ['auth'] as const,
     config: () => [...queryKeys.auth.all(), 'config'] as const,
     session: () => [...queryKeys.auth.all(), 'session'] as const,
+    devPersonas: () => [...queryKeys.auth.all(), 'dev-personas'] as const,
   },
   events: {
     all: () => ['events'] as const,
@@ -44,6 +45,7 @@ export const queryKeys = {
     channels: () => [...queryKeys.admin.all(), 'channels'] as const,
     members: () => [...queryKeys.admin.all(), 'members'] as const,
     serviceKeys: () => [...queryKeys.admin.all(), 'service-keys'] as const,
+    outbox: () => [...queryKeys.admin.all(), 'outbox'] as const,
     stats: (scope: AdminStatsScope = 'workspace') =>
       [...queryKeys.admin.all(), 'stats', { scope }] as const,
     auditLogs: (limit = 100) => [...queryKeys.admin.all(), 'audit-logs', { limit }] as const,

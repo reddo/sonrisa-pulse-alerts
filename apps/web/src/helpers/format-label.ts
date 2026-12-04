@@ -9,6 +9,7 @@ export function formatIdentifierLabel(value: string): string {
   }
 
   return trimmed
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .split(/[_-\s]+/)
     .filter(Boolean)
     .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1).toLowerCase())

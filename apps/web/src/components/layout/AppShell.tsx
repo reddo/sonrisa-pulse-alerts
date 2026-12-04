@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { Activity } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -16,6 +16,7 @@ export interface AppShellProps {
   environmentBadge?: string;
   navItems?: AppNavItem[];
   headerActions?: ReactNode;
+  onNavigate?: (href: string) => void;
   className?: string;
 }
 
@@ -29,16 +30,32 @@ export function AppShell({
   environmentBadge,
   navItems = [],
   headerActions,
+  onNavigate,
   className,
 }: AppShellProps) {
+  function handleNavClick(event: MouseEvent<HTMLAnchorElement>, href: string) {
+    if (!onNavigate) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    onNavigate(href);
+  }
+
   return (
     <div className={cn('flex min-h-screen flex-col bg-background text-foreground', className)}>
-      <header className="sticky top-0 bg-background/95 backdrop-blur">
+      <header className="sticky top-0 z-30 bg-background/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-6">
           <div className="flex items-center gap-6">
             <div className="flex items-center gap-2">
               <Activity className="size-5 text-primary" aria-hidden="true" />
-              <span className="text-sm font-semibold tracking-tight">{brandTitle}</span>
+              <a
+                href="/"
+                onClick={(e) => handleNavClick(e, '/')}
+                className="text-sm font-semibold tracking-tight hover:opacity-90"
+              >
+                {brandTitle}
+              </a>
               {environmentBadge ? (
                 <Badge variant="secondary">{environmentBadge}</Badge>
               ) : null}
@@ -50,6 +67,7 @@ export function AppShell({
                   <a
                     key={item.href}
                     href={item.href}
+                    onClick={(e) => handleNavClick(e, item.href)}
                     aria-current={item.isActive ? 'page' : undefined}
                     className={cn(
                       'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',

@@ -1,9 +1,21 @@
 import { createRouter, type RouterHistory } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { rootRoute } from './routes/__root';
+import { accessDeniedRoute } from './routes/access-denied';
+import { adminRoute } from './routes/admin';
+import { eventsRoute } from './routes/events';
 import { indexRoute } from './routes/index';
+import { loginRoute } from './routes/login';
+import { rulesRoute } from './routes/rules';
 
-export const routeTree = rootRoute.addChildren([indexRoute]);
+export const routeTree = rootRoute.addChildren([
+  indexRoute,
+  loginRoute,
+  accessDeniedRoute,
+  eventsRoute,
+  rulesRoute,
+  adminRoute,
+]);
 
 export interface CreateAppRouterOptions {
   queryClient: QueryClient;
