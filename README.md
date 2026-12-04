@@ -22,9 +22,9 @@ Built with a contract-first TypeScript monorepo architecture, the platform norma
 | Layer | Technology |
 | --- | --- |
 | **Runtime & Package Manager** | Node.js `24.14.0` (`.nvmrc` + `engine-strict`), `pnpm` `10.33.2` workspaces |
-| **Language & Contracts** | TypeScript (`strict: true`), Zod validation schemas (`@sonrisa/shared`) |
-| **Backend API** | Express 4 + TypeScript (`@sonrisa/api`), `google-auth-library` (Google OAuth 2.0) |
-| **Frontend Dashboard** | React 18 + Vite + TypeScript (`@sonrisa/web`), Tailwind CSS, **shadcn/ui** (Radix UI + Lucide), TanStack Query |
+| **Language & Contracts** | TypeScript (`strict: true`, Node 24 native type-stripping), Zod 4 validation schemas (`@sonrisa/shared`) |
+| **Backend API** | Express 4 + TypeScript (`@sonrisa/api`), `helmet`, `express-rate-limit`, `close-with-grace`, `google-auth-library` (Google OAuth 2.0) |
+| **Frontend Dashboard** | React 18 + Vite + TypeScript (`@sonrisa/web`), Tailwind CSS, **shadcn/ui** (Radix UI + Lucide), TanStack Router + TanStack Query |
 | **Database & Queue** | PostgreSQL 16, **Drizzle ORM** (`drizzle-orm` + `drizzle-kit`), **`pg-boss`** behind a queue interface |
 | **Workers & Integrations** | Separate TypeScript entrypoints (`@sonrisa/workers`) for core `ingest` / `evaluation` and decoupled `email` (`resend`) / `slack` (`@slack/web-api`) HTTP consumers |
 | **Testing & Containers** | Vitest + Supertest, Docker & Docker Compose |

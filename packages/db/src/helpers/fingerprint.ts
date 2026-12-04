@@ -1,5 +1,5 @@
 import type { EventCategory, GeoCoordinates } from '@sonrisa/shared';
-import { sha256Hex } from './crypto.js';
+import { sha256Hex } from './crypto.ts';
 
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'over',

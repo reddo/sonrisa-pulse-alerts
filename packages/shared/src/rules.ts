@@ -1,21 +1,21 @@
 import { z } from 'zod';
-import { EventCategorySchema } from './events.js';
+import { EventCategorySchema } from './events.ts';
 
 /**
  * Numeric / percentage threshold operators for flat v1 rule matching
  */
 export const ThresholdOperatorSchema = z.enum([
-  'gte',     // metric >= value (e.g., seismic magnitude >= 6.0)
-  'lte',     // metric <= value (e.g., pctChange <= -5.0)
+  'gte', // metric >= value (e.g., seismic magnitude >= 6.0)
+  'lte', // metric <= value (e.g., pctChange <= -5.0)
   'abs_gte', // Math.abs(metric) >= value (e.g., |pctChange| >= 5.0)
-  'eq',      // metric === value
+  'eq', // metric === value
 ]);
 export type ThresholdOperator = z.infer<typeof ThresholdOperatorSchema>;
 
 export const RuleThresholdSchema = z.object({
   metric: z.string().min(1),
   operator: ThresholdOperatorSchema,
-  value: z.number().finite(),
+  value: z.number(),
 });
 export type RuleThreshold = z.infer<typeof RuleThresholdSchema>;
 
@@ -26,41 +26,53 @@ export const AlertCadenceSchema = z.enum(['realtime', 'digest']);
 export type AlertCadence = z.infer<typeof AlertCadenceSchema>;
 
 /**
- * Flat v1 User Alert Rule contract (no AND/OR boolean trees in v1;
- * `ruleOperatorsExt` preserves JSONB extensibility for v2).
+ * Unrefined, default-free base shape of mutable rule fields.
+ * Reused via `.shape` and `.partial()` so Create and Update schemas never drift.
  */
-export const AlertRuleSchema = z.object({
-  id: z.string().uuid(),
-  workspaceId: z.string().uuid(),
-  createdByUserId: z.string().uuid(),
-  name: z.string().min(1).max(120),
+export const AlertRuleMutableFieldsSchema = z.object({
+  name: z.string().trim().min(1).max(120),
   enabled: z.boolean(),
   category: EventCategorySchema.nullable(),
   keywordOrTopic: z.string().trim().min(1).nullable(),
   entity: z.string().trim().min(1).nullable(),
   region: z.string().trim().min(1).nullable(),
   threshold: RuleThresholdSchema.nullable(),
+  cadence: AlertCadenceSchema,
+  latencyOverrideSeconds: z.int().min(0).max(86400).nullable(),
+  destinationIds: z.array(z.uuid()).min(1, {
+    error: 'Select at least one notification destination',
+  }),
+});
+
+/**
+ * Flat v1 User Alert Rule contract (no AND/OR boolean trees in v1;
+ * `ruleOperatorsExt` preserves JSONB extensibility for v2).
+ */
+export const AlertRuleSchema = z.object({
+  ...AlertRuleMutableFieldsSchema.shape,
+  id: z.uuid(),
+  workspaceId: z.uuid(),
+  createdByUserId: z.uuid(),
+  destinationIds: z.array(z.uuid()),
   cadence: AlertCadenceSchema.default('realtime'),
-  latencyOverrideSeconds: z.number().int().min(0).max(86400).nullable(),
-  destinationIds: z.array(z.string().uuid()),
   ruleOperatorsExt: z.record(z.string(), z.unknown()).default({}),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
+  createdAt: z.iso.datetime({ offset: true }),
+  updatedAt: z.iso.datetime({ offset: true }),
 });
 export type AlertRule = z.infer<typeof AlertRuleSchema>;
 
 export const CreateAlertRuleInputSchema = z
   .object({
-    name: z.string().trim().min(1).max(120),
-    enabled: z.boolean().default(true),
-    category: EventCategorySchema.nullable().default(null),
-    keywordOrTopic: z.string().trim().min(1).nullable().default(null),
-    entity: z.string().trim().min(1).nullable().default(null),
-    region: z.string().trim().min(1).nullable().default(null),
-    threshold: RuleThresholdSchema.nullable().default(null),
-    cadence: AlertCadenceSchema.default('realtime'),
-    latencyOverrideSeconds: z.number().int().min(0).max(86400).nullable().default(null),
-    destinationIds: z.array(z.string().uuid()).min(1, 'Select at least one notification destination'),
+    name: AlertRuleMutableFieldsSchema.shape.name,
+    enabled: AlertRuleMutableFieldsSchema.shape.enabled.default(true),
+    category: AlertRuleMutableFieldsSchema.shape.category.default(null),
+    keywordOrTopic: AlertRuleMutableFieldsSchema.shape.keywordOrTopic.default(null),
+    entity: AlertRuleMutableFieldsSchema.shape.entity.default(null),
+    region: AlertRuleMutableFieldsSchema.shape.region.default(null),
+    threshold: AlertRuleMutableFieldsSchema.shape.threshold.default(null),
+    cadence: AlertRuleMutableFieldsSchema.shape.cadence.default('realtime'),
+    latencyOverrideSeconds: AlertRuleMutableFieldsSchema.shape.latencyOverrideSeconds.default(null),
+    destinationIds: AlertRuleMutableFieldsSchema.shape.destinationIds,
     ruleOperatorsExt: z.record(z.string(), z.unknown()).optional(),
   })
   .refine(
@@ -71,23 +83,17 @@ export const CreateAlertRuleInputSchema = z
       rule.region !== null ||
       rule.threshold !== null,
     {
-      message: 'Specify at least one filter condition (category, keyword/topic, entity, region, or threshold)',
+      error:
+        'Specify at least one filter condition (category, keyword/topic, entity, region, or threshold)',
     },
   );
 export type CreateAlertRuleInput = z.infer<typeof CreateAlertRuleInputSchema>;
 
-export const UpdateAlertRuleInputSchema = z.object({
-  name: z.string().trim().min(1).max(120).optional(),
-  enabled: z.boolean().optional(),
-  category: EventCategorySchema.nullable().optional(),
-  keywordOrTopic: z.string().trim().min(1).nullable().optional(),
-  entity: z.string().trim().min(1).nullable().optional(),
-  region: z.string().trim().min(1).nullable().optional(),
-  threshold: RuleThresholdSchema.nullable().optional(),
-  cadence: AlertCadenceSchema.optional(),
-  latencyOverrideSeconds: z.number().int().min(0).max(86400).nullable().optional(),
-  destinationIds: z.array(z.string().uuid()).min(1).optional(),
-});
+/**
+ * Partial update contract derived from `AlertRuleMutableFieldsSchema` (without defaults
+ * so omitted keys stay `undefined` during PATCH updates in Zod 4).
+ */
+export const UpdateAlertRuleInputSchema = AlertRuleMutableFieldsSchema.partial();
 export type UpdateAlertRuleInput = z.infer<typeof UpdateAlertRuleInputSchema>;
 
 /**
@@ -96,7 +102,10 @@ export type UpdateAlertRuleInput = z.infer<typeof UpdateAlertRuleInputSchema>;
  * and the incoming event lacks that field, the event does NOT match.
  */
 export function matchesFlatAlertRule(
-  rule: Pick<AlertRule, 'enabled' | 'category' | 'keywordOrTopic' | 'entity' | 'region' | 'threshold'>,
+  rule: Pick<
+    AlertRule,
+    'enabled' | 'category' | 'keywordOrTopic' | 'entity' | 'region' | 'threshold'
+  >,
   event: {
     category: z.infer<typeof EventCategorySchema>;
     title: string;
@@ -127,7 +136,9 @@ export function matchesFlatAlertRule(
 
   if (rule.entity !== null) {
     const targetEntity = rule.entity.toLowerCase();
-    const entityHit = event.entities.some((e) => e.toLowerCase() === targetEntity || e.toLowerCase().includes(targetEntity));
+    const entityHit = event.entities.some(
+      (e) => e.toLowerCase() === targetEntity || e.toLowerCase().includes(targetEntity),
+    );
     if (!entityHit) {
       return false;
     }

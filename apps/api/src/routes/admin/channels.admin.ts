@@ -1,22 +1,21 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, channelDestinations, desc, eq, type DbClient } from '@sonrisa/db';
+import { and, channelDestinations, desc, eq, type DbExecutor } from '@sonrisa/db';
 import {
+  ChannelTypeSchema,
   EmailDestinationConfigSchema,
   SlackDestinationConfigSchema,
 } from '@sonrisa/shared';
-import type { AppDependencies } from '../../context.js';
-import { API_ERROR_CODES, ApiError } from '../../errors/api-error.js';
-import {
-  asyncHandler,
-  auditAdminMutation,
-  parseWithSchema,
-  requireDb,
-  requireParam,
-} from '../../http/route-helpers.js';
+import type { AppDependencies } from '../../context.ts';
+import { API_ERROR_CODES, ApiError } from '../../errors/api-error.ts';
+import { asyncHandler } from '../../helpers/async-handler.ts';
+import { auditAdminMutation } from '../../helpers/audit-admin-mutation.ts';
+import { requireParam } from '../../helpers/http-params.ts';
+import { parseWithSchema } from '../../helpers/parse-with-schema.ts';
+import { requireDb } from '../../helpers/require-db.ts';
 
 const CreateChannelDestinationBodySchema = z.object({
-  channelType: z.string().trim().min(1).max(40),
+  channelType: ChannelTypeSchema,
   label: z.string().trim().min(1).max(120),
   enabled: z.boolean().default(true),
   config: z.record(z.string(), z.unknown()),
@@ -38,11 +37,11 @@ function validateBuiltInChannelConfig(channelType: string, config: Record<string
 }
 
 async function requireWorkspaceChannel(
-  db: DbClient,
+  executor: DbExecutor,
   workspaceId: string,
   channelId: string,
 ) {
-  const [channel] = await db
+  const [channel] = await executor
     .select()
     .from(channelDestinations)
     .where(
@@ -83,23 +82,27 @@ export function createChannelsAdminRouter(deps: AppDependencies): Router {
 
       validateBuiltInChannelConfig(input.channelType, input.config);
 
-      const [created] = await db
-        .insert(channelDestinations)
-        .values({
-          workspaceId: wsId,
-          channelType: input.channelType,
-          label: input.label,
-          enabled: input.enabled,
-          config: input.config,
-        })
-        .returning();
+      const created = await db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(channelDestinations)
+          .values({
+            workspaceId: wsId,
+            channelType: input.channelType,
+            label: input.label,
+            enabled: input.enabled,
+            config: input.config,
+          })
+          .returning();
 
-      await auditAdminMutation(db, req, {
-        workspaceId: wsId,
-        entityType: 'channel_destination',
-        entityId: created!.id,
-        action: 'create_channel_destination',
-        afterState: created,
+        await auditAdminMutation(tx, req, {
+          workspaceId: wsId,
+          entityType: 'channel_destination',
+          entityId: inserted!.id,
+          action: 'create_channel_destination',
+          afterState: inserted,
+        });
+
+        return inserted;
       });
 
       res.status(201).json({ channel: created });
@@ -114,30 +117,34 @@ export function createChannelsAdminRouter(deps: AppDependencies): Router {
       const channelId = requireParam(req, 'channelId');
       const input = parseWithSchema(UpdateChannelDestinationBodySchema, req.body);
 
-      const before = await requireWorkspaceChannel(db, wsId, channelId);
-      if (input.config) {
-        validateBuiltInChannelConfig(before.channelType, input.config);
-      }
+      const updated = await db.transaction(async (tx) => {
+        const before = await requireWorkspaceChannel(tx, wsId, channelId);
+        if (input.config) {
+          validateBuiltInChannelConfig(before.channelType, input.config);
+        }
 
-      const [updated] = await db
-        .update(channelDestinations)
-        .set({
-          ...(input.label !== undefined ? { label: input.label } : {}),
-          ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-          ...(input.config !== undefined ? { config: input.config } : {}),
-          ...(input.clearFailure ? { failureReason: null } : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(channelDestinations.id, channelId))
-        .returning();
+        const [row] = await tx
+          .update(channelDestinations)
+          .set({
+            ...(input.label !== undefined ? { label: input.label } : {}),
+            ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+            ...(input.config !== undefined ? { config: input.config } : {}),
+            ...(input.clearFailure ? { failureReason: null } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(channelDestinations.id, channelId))
+          .returning();
 
-      await auditAdminMutation(db, req, {
-        workspaceId: wsId,
-        entityType: 'channel_destination',
-        entityId: channelId,
-        action: 'update_channel_destination',
-        beforeState: before,
-        afterState: updated,
+        await auditAdminMutation(tx, req, {
+          workspaceId: wsId,
+          entityType: 'channel_destination',
+          entityId: channelId,
+          action: 'update_channel_destination',
+          beforeState: before,
+          afterState: row,
+        });
+
+        return row;
       });
 
       res.json({ channel: updated });
@@ -150,16 +157,18 @@ export function createChannelsAdminRouter(deps: AppDependencies): Router {
       const db = requireDb(deps);
       const wsId = req.auth!.activeWorkspace.workspaceId;
       const channelId = requireParam(req, 'channelId');
-      const before = await requireWorkspaceChannel(db, wsId, channelId);
 
-      await db.delete(channelDestinations).where(eq(channelDestinations.id, channelId));
+      await db.transaction(async (tx) => {
+        const before = await requireWorkspaceChannel(tx, wsId, channelId);
+        await tx.delete(channelDestinations).where(eq(channelDestinations.id, channelId));
 
-      await auditAdminMutation(db, req, {
-        workspaceId: wsId,
-        entityType: 'channel_destination',
-        entityId: channelId,
-        action: 'delete_channel_destination',
-        beforeState: before,
+        await auditAdminMutation(tx, req, {
+          workspaceId: wsId,
+          entityType: 'channel_destination',
+          entityId: channelId,
+          action: 'delete_channel_destination',
+          beforeState: before,
+        });
       });
 
       res.json({ ok: true });

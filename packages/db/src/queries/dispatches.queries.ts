@@ -13,8 +13,12 @@ import type {
   LeasedDispatchItem,
   ReportDispatchOutcome,
 } from '@sonrisa/shared';
-import type { DbClient } from '../client.js';
-import { alertDispatches, channelDestinations } from '../schema.js';
+import type { DbClient } from '../client.ts';
+import {
+  alertDispatches,
+  channelDestinations,
+  type AlertDispatchRow,
+} from '../schema.ts';
 
 export const MAX_DELIVERY_ATTEMPTS = 5;
 
@@ -28,17 +32,7 @@ export interface ClaimDispatchesParams {
 
 /**
  * Atomically claims due `alert_dispatches` for an independent channel consumer
- * using Drizzle ORM's native transaction + `FOR UPDATE SKIP LOCKED` builder
- * (eliminating raw SQL strings while preserving lock-free horizontal scaling).
- *
- * Eligible dispatches:
- * - Match `channelType` (and `workspaceId` if the service key is workspace-scoped)
- * - Target an enabled `channel_destinations` row
- * - Are either:
- *   a) `status IN ('queued', 'retryable_failure')` with `scheduled_for <= NOW()`, OR
- *   b) `status = 'leased'` whose previous worker lease expired (`lease_expires_at <= NOW()`)
- *
- * Ordering: `severity_priority DESC` (`critical` -> `high` -> `standard`), then `scheduled_for ASC`.
+ * using Drizzle ORM's native transaction + `FOR UPDATE SKIP LOCKED` builder.
  */
 export async function claimDueDispatchesAtomically(
   db: DbClient,
@@ -67,7 +61,6 @@ export async function claimDueDispatchesAtomically(
       conditions.push(eq(alertDispatches.workspaceId, params.workspaceId));
     }
 
-    // 1. Lock up to `batchSize` eligible dispatch rows (`FOR UPDATE OF alert_dispatches SKIP LOCKED`)
     const dueRows = await tx
       .select({
         dispatchId: alertDispatches.id,
@@ -88,7 +81,6 @@ export async function claimDueDispatchesAtomically(
 
     const claimedIds = dueRows.map((r) => r.dispatchId);
 
-    // 2. Transition locked rows to `leased` and increment `attempt_count`
     await tx
       .update(alertDispatches)
       .set({
@@ -100,7 +92,6 @@ export async function claimDueDispatchesAtomically(
       })
       .where(inArray(alertDispatches.id, claimedIds));
 
-    // 3. Hydrate leased dispatches joined with their target `channelDestinations`
     const leasedJoined = await tx
       .select({
         dispatch: alertDispatches,
@@ -137,96 +128,90 @@ export async function claimDueDispatchesAtomically(
 
 /**
  * Records a delivery outcome (`sent`, `retryable_failure`, or `permanent_failure`)
- * reported by an independent channel consumer.
- *
- * - `sent`: Marks dispatch `sent`, stores `providerMessageId` / `devPreview`, and clears
- *   any stale `failureReason` on the target `channel_destinations` row.
- * - `retryable_failure` (below `MAX_DELIVERY_ATTEMPTS`): Schedules exponential retry
- *   backoff (`15s * 2^(attempt-1)` capped at `900s`, or `retryAfterSeconds` from HTTP 429).
- * - `permanent_failure` (or retry cap reached): Marks `permanent_failure` and surfaces
- *   `failureReason` on `channel_destinations` for Workspace Admins.
+ * reported by an independent channel consumer inside an atomic DB transaction.
  */
 export async function reportDispatchDeliveryOutcome(
   db: DbClient,
-  existing: typeof alertDispatches.$inferSelect,
+  existing: AlertDispatchRow,
   outcome: ReportDispatchOutcome,
-): Promise<typeof alertDispatches.$inferSelect> {
-  const now = new Date();
+): Promise<AlertDispatchRow> {
+  return db.transaction(async (tx) => {
+    const now = new Date();
 
-  if (outcome.status === 'sent') {
-    const [updated] = await db
+    if (outcome.status === 'sent') {
+      const [updated] = await tx
+        .update(alertDispatches)
+        .set({
+          status: 'sent',
+          sentAt: now,
+          leaseExpiresAt: null,
+          providerMessageId: outcome.providerMessageId ?? null,
+          errorCode: null,
+          errorMessage: null,
+          devPreview: outcome.devPreview ?? null,
+          updatedAt: now,
+        })
+        .where(eq(alertDispatches.id, existing.id))
+        .returning();
+
+      await tx
+        .update(channelDestinations)
+        .set({ failureReason: null, verifiedAt: now, updatedAt: now })
+        .where(eq(channelDestinations.id, existing.destinationId));
+
+      return updated!;
+    }
+
+    if (outcome.status === 'retryable_failure' && existing.attemptCount < MAX_DELIVERY_ATTEMPTS) {
+      const computedBackoff = Math.min(
+        900,
+        15 * Math.pow(2, Math.max(0, existing.attemptCount - 1)),
+      );
+      const delaySeconds = outcome.retryAfterSeconds ?? computedBackoff;
+      const nextScheduledFor = new Date(now.getTime() + delaySeconds * 1000);
+
+      const [updated] = await tx
+        .update(alertDispatches)
+        .set({
+          status: 'retryable_failure',
+          scheduledFor: nextScheduledFor,
+          leaseExpiresAt: null,
+          errorCode: outcome.errorCode ?? 'RETRYABLE_ERROR',
+          errorMessage: outcome.errorMessage ?? 'Transient channel delivery failure',
+          updatedAt: now,
+        })
+        .where(eq(alertDispatches.id, existing.id))
+        .returning();
+
+      return updated!;
+    }
+
+    const finalErrorCode =
+      outcome.errorCode ??
+      (outcome.status === 'retryable_failure' ? 'MAX_RETRIES_EXCEEDED' : 'PERMANENT_FAILURE');
+    const finalErrorMessage =
+      outcome.errorMessage ?? 'Permanent channel configuration or authorization failure';
+
+    const [updated] = await tx
       .update(alertDispatches)
       .set({
-        status: 'sent',
-        sentAt: now,
+        status: 'permanent_failure',
         leaseExpiresAt: null,
-        providerMessageId: outcome.providerMessageId ?? null,
-        errorCode: null,
-        errorMessage: null,
-        devPreview: outcome.devPreview ?? null,
+        errorCode: finalErrorCode,
+        errorMessage: finalErrorMessage,
         updatedAt: now,
       })
       .where(eq(alertDispatches.id, existing.id))
       .returning();
 
-    await db
+    await tx
       .update(channelDestinations)
-      .set({ failureReason: null, verifiedAt: now, updatedAt: now })
+      .set({
+        failureReason: `${finalErrorCode}: ${finalErrorMessage}`,
+        updatedAt: now,
+      })
       .where(eq(channelDestinations.id, existing.destinationId));
 
     return updated!;
-  }
-
-  if (outcome.status === 'retryable_failure' && existing.attemptCount < MAX_DELIVERY_ATTEMPTS) {
-    const computedBackoff = Math.min(
-      900,
-      15 * Math.pow(2, Math.max(0, existing.attemptCount - 1)),
-    );
-    const delaySeconds = outcome.retryAfterSeconds ?? computedBackoff;
-    const nextScheduledFor = new Date(now.getTime() + delaySeconds * 1000);
-
-    const [updated] = await db
-      .update(alertDispatches)
-      .set({
-        status: 'retryable_failure',
-        scheduledFor: nextScheduledFor,
-        leaseExpiresAt: null,
-        errorCode: outcome.errorCode ?? 'RETRYABLE_ERROR',
-        errorMessage: outcome.errorMessage ?? 'Transient channel delivery failure',
-        updatedAt: now,
-      })
-      .where(eq(alertDispatches.id, existing.id))
-      .returning();
-
-    return updated!;
-  }
-
-  const finalErrorCode =
-    outcome.errorCode ??
-    (outcome.status === 'retryable_failure' ? 'MAX_RETRIES_EXCEEDED' : 'PERMANENT_FAILURE');
-  const finalErrorMessage =
-    outcome.errorMessage ?? 'Permanent channel configuration or authorization failure';
-
-  const [updated] = await db
-    .update(alertDispatches)
-    .set({
-      status: 'permanent_failure',
-      leaseExpiresAt: null,
-      errorCode: finalErrorCode,
-      errorMessage: finalErrorMessage,
-      updatedAt: now,
-    })
-    .where(eq(alertDispatches.id, existing.id))
-    .returning();
-
-  await db
-    .update(channelDestinations)
-    .set({
-      failureReason: `${finalErrorCode}: ${finalErrorMessage}`,
-      updatedAt: now,
-    })
-    .where(eq(channelDestinations.id, existing.destinationId));
-
-  return updated!;
+  });
 }
-

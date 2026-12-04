@@ -1,6 +1,6 @@
 import { OAuth2Client } from 'google-auth-library';
 import { ENV_KEYS, type RuntimeEnv } from '@sonrisa/shared';
-import type { VerifiedGoogleIdentity } from '../context.js';
+import type { VerifiedGoogleIdentity } from '../context.ts';
 
 export function buildGoogleAuthorizeUrl(
   runtimeEnv: RuntimeEnv,

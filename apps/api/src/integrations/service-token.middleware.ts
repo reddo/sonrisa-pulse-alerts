@@ -1,8 +1,9 @@
 import type { RequestHandler } from 'express';
 import { and, eq, isNull, serviceApiKeys, sha256Hex } from '@sonrisa/db';
-import type { AppDependencies } from '../context.js';
-import { API_ERROR_CODES, ApiError } from '../errors/api-error.js';
-import { asyncHandler, requireDb } from '../http/route-helpers.js';
+import type { AppDependencies } from '../context.ts';
+import { API_ERROR_CODES, ApiError } from '../errors/api-error.ts';
+import { asyncHandler } from '../helpers/async-handler.ts';
+import { requireDb } from '../helpers/require-db.ts';
 
 /**
  * Authenticates independent channel/integration consumers strictly via scoped
@@ -53,7 +54,9 @@ export function createRequireServiceToken(deps: AppDependencies): RequestHandler
       .update(serviceApiKeys)
       .set({ lastUsedAt: new Date() })
       .where(eq(serviceApiKeys.id, keyRecord.id))
-      .catch(() => undefined);
+      .catch((err) => {
+        console.error('[@sonrisa/api:integrations] Failed to update service key lastUsedAt:', err);
+      });
 
     req.serviceKey = {
       id: keyRecord.id,
@@ -64,4 +67,3 @@ export function createRequireServiceToken(deps: AppDependencies): RequestHandler
     next();
   });
 }
-

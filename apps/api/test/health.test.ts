@@ -1,19 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { createApp } from '../src/app.js';
-import { resolveApiRuntimeConfig } from '../src/config.js';
+import { createApp } from '../src/app.ts';
+import { resolveApiRuntimeConfig } from '../src/config.ts';
 
-describe('@sonrisa/api healthcheck & port/CORS config', () => {
+describe('@sonrisa/api healthcheck, graceful shutdown state & port/CORS config', () => {
   it('returns ok status and supported v1 categories from @sonrisa/shared', async () => {
     const app = createApp();
     const res = await request(app).get('/api/v1/health');
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
+    expect(res.body.ready).toBe(true);
     expect(res.body.supportedCategories).toEqual([
       'breaking_news',
       'market_movement',
       'natural_disaster',
     ]);
+  });
+
+  it('returns 503 shutting_down when graceful shutdown is in progress', async () => {
+    const app = createApp({ isShuttingDown: () => true });
+    const res = await request(app).get('/api/v1/health');
+    expect(res.status).toBe(503);
+    expect(res.body.status).toBe('shutting_down');
+    expect(res.body.ready).toBe(false);
   });
 
   it('resolves port and web origin from .env variables and overrides via CLI flags', () => {
@@ -39,7 +48,6 @@ describe('@sonrisa/api healthcheck & port/CORS config', () => {
       googleRedirectUri: 'http://localhost:4100/api/v1/auth/google/callback',
     });
 
-    // CLI flags override .env (including when `--` is passed via pnpm)
     expect(
       resolveApiRuntimeConfig(['--', '--port', '4200', '--web-port', '5190'], {
         PORT: '4100',
@@ -53,11 +61,12 @@ describe('@sonrisa/api healthcheck & port/CORS config', () => {
     });
   });
 
-  it('applies configured CORS origin header on API responses', async () => {
+  it('applies configured CORS origin and Helmet security headers on API responses', async () => {
     const app = createApp({ webOrigins: ['http://localhost:5199'] });
     const res = await request(app)
       .get('/api/v1/health')
       .set('Origin', 'http://localhost:5199');
     expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5199');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
   });
 });

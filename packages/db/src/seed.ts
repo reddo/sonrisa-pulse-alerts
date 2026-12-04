@@ -3,8 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { and, eq, isNull } from 'drizzle-orm';
 import { ENV_KEYS, RuntimeEnv } from '@sonrisa/shared';
-import { createDatabaseConnection, type DbClient } from './client.js';
-import { sha256Hex } from './crypto.js';
+import { createDatabaseConnection, type DbClient } from './client.ts';
+import { sha256Hex } from './helpers/crypto.ts';
 import {
   alertRuleDestinations,
   alertRules,
@@ -15,8 +15,8 @@ import {
   users,
   workspaceMembers,
   workspaces,
-} from './schema.js';
-import { buildDefaultFreeSources, DEFAULT_GLOBAL_TOPICS } from './seed-data.js';
+} from './schema.ts';
+import { buildDefaultFreeSources, DEFAULT_GLOBAL_TOPICS } from './seed-data.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

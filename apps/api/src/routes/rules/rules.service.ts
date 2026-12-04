@@ -9,20 +9,22 @@ import {
   eq,
   inArray,
   sql,
+  type AlertRuleRow,
   type DbClient,
+  type DbExecutor,
 } from '@sonrisa/db';
-import { API_ERROR_CODES, ApiError } from '../../errors/api-error.js';
+import { API_ERROR_CODES, ApiError } from '../../errors/api-error.ts';
 
 /**
  * Verifies every destination ID exists inside `workspaceId`; throws `400 INVALID_DESTINATIONS` otherwise.
  */
 export async function assertValidWorkspaceDestinations(
-  db: DbClient,
+  executor: DbExecutor,
   workspaceId: string,
   destinationIds: string[],
 ): Promise<void> {
   const uniqueIds = Array.from(new Set(destinationIds));
-  const validDests = await db
+  const validDests = await executor
     .select({ id: channelDestinations.id })
     .from(channelDestinations)
     .where(
@@ -45,12 +47,12 @@ export async function assertValidWorkspaceDestinations(
  * the rule creator, a `workspace_admin`, or an `ops_admin`.
  */
 export async function requireMutableWorkspaceRule(
-  db: DbClient,
+  executor: DbExecutor,
   req: Request,
   ruleId: string,
-): Promise<typeof alertRules.$inferSelect> {
+): Promise<AlertRuleRow> {
   const wsId = req.auth!.activeWorkspace.workspaceId;
-  const [existing] = await db
+  const [existing] = await executor
     .select()
     .from(alertRules)
     .where(and(eq(alertRules.id, ruleId), eq(alertRules.workspaceId, wsId)))
@@ -79,13 +81,15 @@ export async function requireMutableWorkspaceRule(
  * Replaces the rule-to-destination join rows for a given rule.
  */
 export async function replaceRuleDestinations(
-  db: DbClient,
+  executor: DbExecutor,
   ruleId: string,
   destinationIds: string[],
 ): Promise<string[]> {
   const uniqueIds = Array.from(new Set(destinationIds));
-  await db.delete(alertRuleDestinations).where(eq(alertRuleDestinations.ruleId, ruleId));
-  await db.insert(alertRuleDestinations).values(
+  await executor
+    .delete(alertRuleDestinations)
+    .where(eq(alertRuleDestinations.ruleId, ruleId));
+  await executor.insert(alertRuleDestinations).values(
     uniqueIds.map((destinationId) => ({
       ruleId,
       destinationId,
@@ -140,4 +144,3 @@ export async function listHydratedWorkspaceRules(db: DbClient, workspaceId: stri
     dispatchesCount: countMap.get(rule.id) ?? 0,
   }));
 }
-

@@ -47,16 +47,16 @@ export type GeoCoordinates = z.infer<typeof GeoCoordinatesSchema>;
  * Category-agnostic Canonical Event contract produced by all ingestion normalizers
  */
 export const CanonicalEventSchema = z.object({
-  eventId: z.string().uuid(),
-  dedupGroupId: z.string().uuid(),
-  sourceId: z.string().uuid(),
+  eventId: z.uuid(),
+  dedupGroupId: z.uuid(),
+  sourceId: z.uuid(),
   sourceName: z.string().min(1),
-  sourceUrl: z.string().url(),
+  sourceUrl: z.url(),
   externalId: z.string().min(1).optional(),
   title: z.string().min(1),
   summary: z.string().optional(),
-  occurredAt: z.string().datetime(),
-  ingestedAt: z.string().datetime(),
+  occurredAt: z.iso.datetime({ offset: true }),
+  ingestedAt: z.iso.datetime({ offset: true }),
   category: EventCategorySchema,
   topics: z.array(z.string()),
   entities: z.array(z.string()),
@@ -64,7 +64,7 @@ export const CanonicalEventSchema = z.object({
   region: z.string().nullable(),
   geo: GeoCoordinatesSchema.nullable(),
   severity: SeveritySchema,
-  sourceWeight: z.number().int().min(1).max(10),
+  sourceWeight: z.int().min(1).max(10),
   confirmationState: ConfirmationStateSchema,
 });
 export type CanonicalEvent = z.infer<typeof CanonicalEventSchema>;

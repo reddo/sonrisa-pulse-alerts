@@ -1,24 +1,24 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
 import type { RuntimeEnv } from '@sonrisa/shared';
-import { AccessNotProvisionedError } from '../auth/session.service.js';
-import { API_ERROR_CODES, ApiError } from './api-error.js';
+import { AccessNotProvisionedError } from '../auth/session.service.ts';
+import { API_ERROR_CODES, ApiError } from './api-error.ts';
+
+export interface ApiErrorHandler {
+  readonly notFound: RequestHandler;
+  readonly handle: ErrorRequestHandler;
+}
 
 /**
- * Reusable Express error-handling utility class normalizing `ApiError`, `ZodError`,
+ * Functional Express error-handling factory normalizing `ApiError`, `ZodError`,
  * `AccessNotProvisionedError`, 404 fallbacks, and unexpected 500 server errors
  * into a single JSON error envelope while shielding internal error messages in production.
  */
-export class ApiErrorHandler {
-  constructor(
-    private readonly runtimeEnv: RuntimeEnv,
-    private readonly logger: Pick<Console, 'error'> = console,
-  ) {}
-
-  /**
-   * 404 catch-all middleware for unmatched `/api/*` routes.
-   */
-  public readonly notFound: RequestHandler = (req, _res, next) => {
+export function createApiErrorHandler(
+  runtimeEnv: RuntimeEnv,
+  logger: Pick<Console, 'error'> = console,
+): ApiErrorHandler {
+  const notFound: RequestHandler = (req, _res, next) => {
     next(
       ApiError.notFound(
         API_ERROR_CODES.ROUTE_NOT_FOUND,
@@ -27,17 +27,14 @@ export class ApiErrorHandler {
     );
   };
 
-  /**
-   * Central Express 4-arg error middleware.
-   */
-  public readonly handle: ErrorRequestHandler = (err, _req, res, _next) => {
+  const handle: ErrorRequestHandler = (err, _req, res, _next) => {
     if (err instanceof ApiError) {
       res.status(err.statusCode).json(err.toResponseBody());
       return;
     }
 
     if (err instanceof ZodError) {
-      const validationErr = ApiError.validation(err.issues);
+      const validationErr = ApiError.validation(err);
       res.status(validationErr.statusCode).json(validationErr.toResponseBody());
       return;
     }
@@ -52,10 +49,10 @@ export class ApiErrorHandler {
       return;
     }
 
-    this.logger.error('[@sonrisa/api] Unhandled error:', err);
+    logger.error('[@sonrisa/api] Unhandled error:', err);
 
     const safeMessage =
-      !this.runtimeEnv.isProduction() && err instanceof Error
+      !runtimeEnv.isProduction() && err instanceof Error
         ? err.message
         : 'Unexpected server error';
 
@@ -64,5 +61,9 @@ export class ApiErrorHandler {
       error: safeMessage,
     });
   };
-}
 
+  return {
+    notFound,
+    handle,
+  };
+}

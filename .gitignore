@@ -1,7 +1,11 @@
 # Dependencies
 node_modules/
+.pnpm-store/
 .pnp
 .pnp.js
+
+# Local history snapshots
+.history/
 
 # Build outputs
 dist/

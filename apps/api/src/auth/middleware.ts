@@ -1,8 +1,8 @@
 import type { Request, RequestHandler } from 'express';
 import type { EffectiveUserRole } from '@sonrisa/shared';
-import type { AppDependencies } from '../context.js';
-import { API_ERROR_CODES, ApiError } from '../errors/api-error.js';
-import { resolveAuthenticatedSession } from './session.service.js';
+import type { AppDependencies } from '../context.ts';
+import { API_ERROR_CODES, ApiError } from '../errors/api-error.ts';
+import { resolveAuthenticatedSession } from './session.service.ts';
 
 export function getEffectiveActorRole(req: Request): EffectiveUserRole {
   if (!req.auth) {

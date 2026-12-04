@@ -6,12 +6,14 @@ import {
   GeoCoordinatesSchema,
   SeveritySchema,
 } from '@sonrisa/shared';
-import type { AppDependencies } from '../../context.js';
-import { asyncHandler, parseWithSchema, requireDb } from '../../http/route-helpers.js';
+import type { AppDependencies } from '../../context.ts';
+import { asyncHandler } from '../../helpers/async-handler.ts';
+import { parseWithSchema } from '../../helpers/parse-with-schema.ts';
+import { requireDb } from '../../helpers/require-db.ts';
 
 const InjectTestEventBodySchema = z.object({
-  sourceId: z.string().uuid(),
-  sourceUrl: z.string().url().default('https://example.org/events/synthetic-1'),
+  sourceId: z.uuid(),
+  sourceUrl: z.url().default('https://example.org/events/synthetic-1'),
   title: z.string().trim().min(1).max(240),
   summary: z.string().max(1000).optional(),
   category: EventCategorySchema.optional(),
@@ -24,11 +26,6 @@ const InjectTestEventBodySchema = z.object({
   fingerprintOverride: z.string().trim().min(1).optional(),
 });
 
-/**
- * Synthetic Test Event Simulator (`POST /api/v1/admin/test-events`)
- * Allows admins to inject deterministic events through the canonical deduplication,
- * multi-source confirmation, and flat rule evaluation pipeline during testing.
- */
 export function createSimulatorAdminRouter(deps: AppDependencies): Router {
   const router = Router();
 
@@ -48,4 +45,3 @@ export function createSimulatorAdminRouter(deps: AppDependencies): Router {
 
   return router;
 }
-

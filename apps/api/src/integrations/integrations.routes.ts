@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import type { AppDependencies } from '../context.js';
-import { createIntegrationDispatchesRouter } from './dispatches.routes.js';
-import { createRequireServiceToken } from './service-token.middleware.js';
+import type { AppDependencies } from '../context.ts';
+import { createIntegrationDispatchesRouter } from './dispatches.routes.ts';
+import { createRequireServiceToken } from './service-token.middleware.ts';
 
-export { canReportOutcome, hasConsumeScopeForChannel } from './scopes.js';
+export { canReportOutcome, hasConsumeScopeForChannel } from './scopes.ts';
 
 export function createIntegrationsRouter(deps: AppDependencies): Router {
   const router = Router();

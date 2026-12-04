@@ -3,7 +3,7 @@ import {
   computeDedupFingerprint,
   generateServiceApiKey,
   sha256Hex,
-} from '../src/index.js';
+} from '../src/index.ts';
 
 describe('@sonrisa/db deduplication fingerprinting & token hashing', () => {
   it('clusters revised natural disaster coordinates within the ~0.5° spatial bucket', () => {

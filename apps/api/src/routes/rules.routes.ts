@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import type { AppDependencies } from '../context.js';
-import { createRequireAuth } from '../auth/middleware.js';
-import { createRulesCrudRouter } from './rules/rules-crud.routes.js';
-import { createRulesDispatchesRouter } from './rules/rules-dispatches.routes.js';
+import type { AppDependencies } from '../context.ts';
+import { createRequireAuth } from '../auth/middleware.ts';
+import { createRulesCrudRouter } from './rules/rules-crud.routes.ts';
+import { createRulesDispatchesRouter } from './rules/rules-dispatches.routes.ts';
 
 export function createRulesRouter(deps: AppDependencies): Router {
   const router = Router();

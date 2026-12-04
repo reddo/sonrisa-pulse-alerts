@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.8-alpine
     container_name: sonrisa-pulse-postgres
     restart: unless-stopped
     environment:
@@ -8,13 +8,14 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sonrisa_dev}
       POSTGRES_DB: ${POSTGRES_DB:-sonrisa_pulse}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - sonrisa_pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sonrisa} -d ${POSTGRES_DB:-sonrisa_pulse}"]
       interval: 5s
       timeout: 5s
+      start_period: 5s
       retries: 10
 
 volumes:

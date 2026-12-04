@@ -1,13 +1,16 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { eq, users, workspaceMembers, workspaces } from '@sonrisa/db';
-import type { AppDependencies } from '../context.js';
-import { API_ERROR_CODES, ApiError } from '../errors/api-error.js';
-import { asyncHandler, parseWithSchema, requireDb } from '../http/route-helpers.js';
-import { provisionSessionForVerifiedIdentity } from './session.service.js';
+import { NormalizedEmailSchema } from '@sonrisa/shared';
+import type { AppDependencies } from '../context.ts';
+import { API_ERROR_CODES, ApiError } from '../errors/api-error.ts';
+import { asyncHandler } from '../helpers/async-handler.ts';
+import { parseWithSchema } from '../helpers/parse-with-schema.ts';
+import { requireDb } from '../helpers/require-db.ts';
+import { provisionSessionForVerifiedIdentity } from './session.service.ts';
 
 const DevLoginBodySchema = z.object({
-  email: z.string().trim().email(),
+  email: NormalizedEmailSchema,
 });
 
 function assertDevBypassEnabled(deps: AppDependencies): void {
@@ -19,11 +22,6 @@ function assertDevBypassEnabled(deps: AppDependencies): void {
   }
 }
 
-/**
- * Opt-in local dev / E2E test authentication routes (`AUTH_DEV_BYPASS=true`).
- * Hard-blocked whenever running in production and still enforces pre-provisioned
- * `workspace_members` membership checks (`AccessNotProvisionedError` -> 403 via `ApiErrorHandler`).
- */
 export function createDevBypassRouter(deps: AppDependencies): Router {
   const router = Router();
 

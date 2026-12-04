@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   CreateAlertRuleInputSchema,
+  ListCanonicalEventsQuerySchema,
+  PreProvisionMemberInputSchema,
   ServiceTokenScopeSchema,
+  UpdateAlertRuleInputSchema,
+  UpdateSourceInputSchema,
   evaluateConfirmationPolicy,
+  expandEnvPlaceholders,
   matchesFlatAlertRule,
+  parsePort,
   resolveServiceUrls,
-} from '../src/index.js';
+} from '../src/index.ts';
 
 describe('@sonrisa/shared confirmation policy', () => {
   it('confirms critical events immediately on 1 authoritative source (weight >= 8) or combined >= 10', () => {
@@ -53,7 +59,6 @@ describe('@sonrisa/shared confirmation policy', () => {
   });
 
   it('requires >= 2 distinct sources AND combined weight >= 8 for standard events', () => {
-    // Single source with weight 10 still must wait for corroboration on standard tier
     expect(
       evaluateConfirmationPolicy({
         severity: 'standard',
@@ -61,7 +66,6 @@ describe('@sonrisa/shared confirmation policy', () => {
       }).confirmationState,
     ).toBe('unconfirmed');
 
-    // 2 sources with combined weight 7 (< 8) remains unconfirmed
     expect(
       evaluateConfirmationPolicy({
         severity: 'standard',
@@ -69,7 +73,6 @@ describe('@sonrisa/shared confirmation policy', () => {
       }).confirmationState,
     ).toBe('unconfirmed');
 
-    // 2 sources with combined weight >= 8 confirms
     expect(
       evaluateConfirmationPolicy({
         severity: 'standard',
@@ -79,7 +82,7 @@ describe('@sonrisa/shared confirmation policy', () => {
   });
 });
 
-describe('@sonrisa/shared flat alert rule matching', () => {
+describe('@sonrisa/shared Zod 4 contracts, derived schemas & helpers', () => {
   const baseRule = {
     enabled: true,
     category: 'natural_disaster' as const,
@@ -126,7 +129,7 @@ describe('@sonrisa/shared flat alert rule matching', () => {
     ).toBe(false);
   });
 
-  it('validates CreateAlertRuleInputSchema requires at least one filter criterion and destination', () => {
+  it('validates CreateAlertRuleInputSchema and keeps omitted keys undefined in UpdateAlertRuleInputSchema', () => {
     const invalid = CreateAlertRuleInputSchema.safeParse({
       name: 'Empty rule',
       destinationIds: ['550e8400-e29b-41d4-a716-446655440000'],
@@ -141,6 +144,51 @@ describe('@sonrisa/shared flat alert rule matching', () => {
       destinationIds: ['550e8400-e29b-41d4-a716-446655440000'],
     });
     expect(valid.success).toBe(true);
+
+    // Ensure Zod 4 partial update does not inject defaults for omitted keys
+    const patchParsed = UpdateAlertRuleInputSchema.safeParse({ name: 'Renamed Rule' });
+    expect(patchParsed.success).toBe(true);
+    if (patchParsed.success) {
+      expect(patchParsed.data).toEqual({ name: 'Renamed Rule' });
+      expect(patchParsed.data.enabled).toBeUndefined();
+    }
+
+    const sourcePatch = UpdateSourceInputSchema.safeParse({ weight: 9 });
+    expect(sourcePatch.success).toBe(true);
+    if (sourcePatch.success) {
+      expect(sourcePatch.data).toEqual({ weight: 9 });
+      expect(sourcePatch.data.enabled).toBeUndefined();
+    }
+  });
+
+  it('normalizes pre-provisioned member emails and validates query boundary schemas', () => {
+    const memberParsed = PreProvisionMemberInputSchema.safeParse({
+      email: '  Alice@Sonrisa.Dev  ',
+    });
+    expect(memberParsed.success).toBe(true);
+    if (memberParsed.success) {
+      expect(memberParsed.data).toEqual({ email: 'alice@sonrisa.dev', role: 'member' });
+    }
+
+    const emptyQuery = ListCanonicalEventsQuerySchema.safeParse({});
+    expect(emptyQuery.success).toBe(true);
+    if (emptyQuery.success) {
+      expect(emptyQuery.data.limit).toBe(50);
+    }
+
+    const badQuery = ListCanonicalEventsQuerySchema.safeParse({
+      sourceId: 'not-a-uuid',
+    });
+    expect(badQuery.success).toBe(false);
+
+    const goodQuery = ListCanonicalEventsQuerySchema.safeParse({
+      limit: '999',
+      sourceId: '550e8400-e29b-41d4-a716-446655440000',
+    });
+    expect(goodQuery.success).toBe(true);
+    if (goodQuery.success) {
+      expect(goodQuery.data.limit).toBe(200);
+    }
   });
 
   it('validates scoped service token scopes', () => {
@@ -150,7 +198,14 @@ describe('@sonrisa/shared flat alert rule matching', () => {
     expect(ServiceTokenScopeSchema.safeParse('admin:write').success).toBe(false);
   });
 
-  it('auto-derives URLs and databaseUrl from PORT, WEB_PORT, and POSTGRES_* without duplicated ports', () => {
+  it('validates parsePort, expandEnvPlaceholders, and resolveServiceUrls helpers', () => {
+    expect(parsePort('  8080 ', 'PORT')).toBe(8080);
+    expect(parsePort('', 'PORT')).toBeUndefined();
+    expect(() => parsePort('70000', 'PORT')).toThrow(/Invalid PORT/);
+    expect(expandEnvPlaceholders('http://localhost:${PORT}/api', { PORT: '4500' })).toBe(
+      'http://localhost:4500/api',
+    );
+
     const derived = resolveServiceUrls({
       PORT: '4500',
       WEB_PORT: '5200',

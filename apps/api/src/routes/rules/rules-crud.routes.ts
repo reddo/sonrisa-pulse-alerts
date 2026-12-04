@@ -4,19 +4,17 @@ import {
   CreateAlertRuleInputSchema,
   UpdateAlertRuleInputSchema,
 } from '@sonrisa/shared';
-import type { AppDependencies } from '../../context.js';
-import {
-  asyncHandler,
-  parseWithSchema,
-  requireDb,
-  requireParam,
-} from '../../http/route-helpers.js';
+import type { AppDependencies } from '../../context.ts';
+import { asyncHandler } from '../../helpers/async-handler.ts';
+import { requireParam } from '../../helpers/http-params.ts';
+import { parseWithSchema } from '../../helpers/parse-with-schema.ts';
+import { requireDb } from '../../helpers/require-db.ts';
 import {
   assertValidWorkspaceDestinations,
   listHydratedWorkspaceRules,
   replaceRuleDestinations,
   requireMutableWorkspaceRule,
-} from './rules.service.js';
+} from './rules.service.ts';
 
 export function createRulesCrudRouter(deps: AppDependencies): Router {
   const router = Router();
@@ -37,39 +35,41 @@ export function createRulesCrudRouter(deps: AppDependencies): Router {
       const wsId = req.auth!.activeWorkspace.workspaceId;
       const input = parseWithSchema(CreateAlertRuleInputSchema, req.body);
 
-      await assertValidWorkspaceDestinations(db, wsId, input.destinationIds);
+      const rulePayload = await db.transaction(async (tx) => {
+        await assertValidWorkspaceDestinations(tx, wsId, input.destinationIds);
 
-      const [created] = await db
-        .insert(alertRules)
-        .values({
-          workspaceId: wsId,
-          createdByUserId: req.auth!.user.id,
-          name: input.name,
-          enabled: input.enabled,
-          category: input.category,
-          keywordOrTopic: input.keywordOrTopic,
-          entity: input.entity,
-          region: input.region,
-          threshold: input.threshold,
-          cadence: input.cadence,
-          latencyOverrideSeconds: input.latencyOverrideSeconds,
-          ruleOperatorsExt: input.ruleOperatorsExt ?? {},
-        })
-        .returning();
+        const [created] = await tx
+          .insert(alertRules)
+          .values({
+            workspaceId: wsId,
+            createdByUserId: req.auth!.user.id,
+            name: input.name,
+            enabled: input.enabled,
+            category: input.category,
+            keywordOrTopic: input.keywordOrTopic,
+            entity: input.entity,
+            region: input.region,
+            threshold: input.threshold,
+            cadence: input.cadence,
+            latencyOverrideSeconds: input.latencyOverrideSeconds,
+            ruleOperatorsExt: input.ruleOperatorsExt ?? {},
+          })
+          .returning();
 
-      const destinationIds = await replaceRuleDestinations(
-        db,
-        created!.id,
-        input.destinationIds,
-      );
+        const destinationIds = await replaceRuleDestinations(
+          tx,
+          created!.id,
+          input.destinationIds,
+        );
 
-      res.status(201).json({
-        rule: {
+        return {
           ...created,
           destinationIds,
           dispatchesCount: 0,
-        },
+        };
       });
+
+      res.status(201).json({ rule: rulePayload });
     }),
   );
 
@@ -81,34 +81,36 @@ export function createRulesCrudRouter(deps: AppDependencies): Router {
       const ruleId = requireParam(req, 'ruleId');
       const input = parseWithSchema(UpdateAlertRuleInputSchema, req.body);
 
-      await requireMutableWorkspaceRule(db, req, ruleId);
+      const rulePayload = await db.transaction(async (tx) => {
+        await requireMutableWorkspaceRule(tx, req, ruleId);
 
-      const { destinationIds, ...rulePatch } = input;
-      if (destinationIds) {
-        await assertValidWorkspaceDestinations(db, wsId, destinationIds);
-        await replaceRuleDestinations(db, ruleId, destinationIds);
-      }
+        const { destinationIds, ...rulePatch } = input;
+        if (destinationIds) {
+          await assertValidWorkspaceDestinations(tx, wsId, destinationIds);
+          await replaceRuleDestinations(tx, ruleId, destinationIds);
+        }
 
-      const [updated] = await db
-        .update(alertRules)
-        .set({
-          ...rulePatch,
-          updatedAt: new Date(),
-        })
-        .where(eq(alertRules.id, ruleId))
-        .returning();
+        const [updated] = await tx
+          .update(alertRules)
+          .set({
+            ...rulePatch,
+            updatedAt: new Date(),
+          })
+          .where(eq(alertRules.id, ruleId))
+          .returning();
 
-      const currentLinks = await db
-        .select()
-        .from(alertRuleDestinations)
-        .where(eq(alertRuleDestinations.ruleId, ruleId));
+        const currentLinks = await tx
+          .select()
+          .from(alertRuleDestinations)
+          .where(eq(alertRuleDestinations.ruleId, ruleId));
 
-      res.json({
-        rule: {
+        return {
           ...updated,
           destinationIds: currentLinks.map((l) => l.destinationId),
-        },
+        };
       });
+
+      res.json({ rule: rulePayload });
     }),
   );
 
@@ -118,12 +120,14 @@ export function createRulesCrudRouter(deps: AppDependencies): Router {
       const db = requireDb(deps);
       const ruleId = requireParam(req, 'ruleId');
 
-      await requireMutableWorkspaceRule(db, req, ruleId);
-      await db.delete(alertRules).where(eq(alertRules.id, ruleId));
+      await db.transaction(async (tx) => {
+        await requireMutableWorkspaceRule(tx, req, ruleId);
+        await tx.delete(alertRules).where(eq(alertRules.id, ruleId));
+      });
+
       res.json({ ok: true });
     }),
   );
 
   return router;
 }
-

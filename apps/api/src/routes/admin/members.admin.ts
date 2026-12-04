@@ -1,30 +1,28 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, eq, users, workspaceMembers, type DbClient } from '@sonrisa/db';
+import { and, eq, users, workspaceMembers, type DbExecutor } from '@sonrisa/db';
 import {
   PreProvisionMemberInputSchema,
   WorkspaceRoleSchema,
 } from '@sonrisa/shared';
-import type { AppDependencies } from '../../context.js';
-import { API_ERROR_CODES, ApiError } from '../../errors/api-error.js';
-import {
-  asyncHandler,
-  auditAdminMutation,
-  parseWithSchema,
-  requireDb,
-  requireParam,
-} from '../../http/route-helpers.js';
+import type { AppDependencies } from '../../context.ts';
+import { API_ERROR_CODES, ApiError } from '../../errors/api-error.ts';
+import { asyncHandler } from '../../helpers/async-handler.ts';
+import { auditAdminMutation } from '../../helpers/audit-admin-mutation.ts';
+import { requireParam } from '../../helpers/http-params.ts';
+import { parseWithSchema } from '../../helpers/parse-with-schema.ts';
+import { requireDb } from '../../helpers/require-db.ts';
 
 const UpdateMemberRoleBodySchema = z.object({
   role: WorkspaceRoleSchema,
 });
 
 async function requireWorkspaceMember(
-  db: DbClient,
+  executor: DbExecutor,
   workspaceId: string,
   memberId: string,
 ) {
-  const [member] = await db
+  const [member] = await executor
     .select()
     .from(workspaceMembers)
     .where(
@@ -75,37 +73,41 @@ export function createMembersAdminRouter(deps: AppDependencies): Router {
       const wsId = req.auth!.activeWorkspace.workspaceId;
       const input = parseWithSchema(PreProvisionMemberInputSchema, req.body);
 
-      const [existingUser] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.email, input.email))
-        .limit(1);
+      const created = await db.transaction(async (tx) => {
+        const [existingUser] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.email, input.email))
+          .limit(1);
 
-      const [created] = await db
-        .insert(workspaceMembers)
-        .values({
+        const [inserted] = await tx
+          .insert(workspaceMembers)
+          .values({
+            workspaceId: wsId,
+            email: input.email,
+            userId: existingUser?.id ?? null,
+            role: input.role,
+            createdByUserId: req.auth!.user.id,
+          })
+          .onConflictDoNothing()
+          .returning();
+
+        if (!inserted) {
+          throw ApiError.conflict(
+            API_ERROR_CODES.MEMBER_ALREADY_PROVISIONED,
+            `"${input.email}" is already a member of this workspace.`,
+          );
+        }
+
+        await auditAdminMutation(tx, req, {
           workspaceId: wsId,
-          email: input.email,
-          userId: existingUser?.id ?? null,
-          role: input.role,
-          createdByUserId: req.auth!.user.id,
-        })
-        .onConflictDoNothing()
-        .returning();
+          entityType: 'workspace_member',
+          entityId: inserted.id,
+          action: 'pre_provision_member',
+          afterState: inserted,
+        });
 
-      if (!created) {
-        throw ApiError.conflict(
-          API_ERROR_CODES.MEMBER_ALREADY_PROVISIONED,
-          `"${input.email}" is already a member of this workspace.`,
-        );
-      }
-
-      await auditAdminMutation(db, req, {
-        workspaceId: wsId,
-        entityType: 'workspace_member',
-        entityId: created.id,
-        action: 'pre_provision_member',
-        afterState: created,
+        return inserted;
       });
 
       res.status(201).json({ member: created });
@@ -120,21 +122,25 @@ export function createMembersAdminRouter(deps: AppDependencies): Router {
       const memberId = requireParam(req, 'memberId');
       const input = parseWithSchema(UpdateMemberRoleBodySchema, req.body);
 
-      const before = await requireWorkspaceMember(db, wsId, memberId);
+      const updated = await db.transaction(async (tx) => {
+        const before = await requireWorkspaceMember(tx, wsId, memberId);
 
-      const [updated] = await db
-        .update(workspaceMembers)
-        .set({ role: input.role })
-        .where(eq(workspaceMembers.id, memberId))
-        .returning();
+        const [row] = await tx
+          .update(workspaceMembers)
+          .set({ role: input.role })
+          .where(eq(workspaceMembers.id, memberId))
+          .returning();
 
-      await auditAdminMutation(db, req, {
-        workspaceId: wsId,
-        entityType: 'workspace_member',
-        entityId: memberId,
-        action: 'update_member_role',
-        beforeState: before,
-        afterState: updated,
+        await auditAdminMutation(tx, req, {
+          workspaceId: wsId,
+          entityType: 'workspace_member',
+          entityId: memberId,
+          action: 'update_member_role',
+          beforeState: before,
+          afterState: row,
+        });
+
+        return row;
       });
 
       res.json({ member: updated });
@@ -147,16 +153,18 @@ export function createMembersAdminRouter(deps: AppDependencies): Router {
       const db = requireDb(deps);
       const wsId = req.auth!.activeWorkspace.workspaceId;
       const memberId = requireParam(req, 'memberId');
-      const before = await requireWorkspaceMember(db, wsId, memberId);
 
-      await db.delete(workspaceMembers).where(eq(workspaceMembers.id, memberId));
+      await db.transaction(async (tx) => {
+        const before = await requireWorkspaceMember(tx, wsId, memberId);
+        await tx.delete(workspaceMembers).where(eq(workspaceMembers.id, memberId));
 
-      await auditAdminMutation(db, req, {
-        workspaceId: wsId,
-        entityType: 'workspace_member',
-        entityId: memberId,
-        action: 'remove_member',
-        beforeState: before,
+        await auditAdminMutation(tx, req, {
+          workspaceId: wsId,
+          entityType: 'workspace_member',
+          entityId: memberId,
+          action: 'remove_member',
+          beforeState: before,
+        });
       });
 
       res.json({ ok: true });

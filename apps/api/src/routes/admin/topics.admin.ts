@@ -2,15 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { eq, isNull, or, topics } from '@sonrisa/db';
 import { EventCategorySchema } from '@sonrisa/shared';
-import type { AppDependencies } from '../../context.js';
-import { API_ERROR_CODES, ApiError } from '../../errors/api-error.js';
-import {
-  asyncHandler,
-  auditAdminMutation,
-  parseWithSchema,
-  requireDb,
-  requireParam,
-} from '../../http/route-helpers.js';
+import type { AppDependencies } from '../../context.ts';
+import { API_ERROR_CODES, ApiError } from '../../errors/api-error.ts';
+import { asyncHandler } from '../../helpers/async-handler.ts';
+import { auditAdminMutation } from '../../helpers/audit-admin-mutation.ts';
+import { requireParam } from '../../helpers/http-params.ts';
+import { parseWithSchema } from '../../helpers/parse-with-schema.ts';
+import { requireDb } from '../../helpers/require-db.ts';
 
 const CreateTopicBodySchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/).max(80),
@@ -55,24 +53,29 @@ export function createTopicsAdminRouter(deps: AppDependencies): Router {
       }
 
       const targetWorkspaceId = input.scope === 'global' ? null : wsId;
-      const [created] = await db
-        .insert(topics)
-        .values({
-          workspaceId: targetWorkspaceId,
-          slug: input.slug,
-          label: input.label,
-          category: input.category,
-          keywords: input.keywords,
-          enabled: input.enabled,
-        })
-        .returning();
 
-      await auditAdminMutation(db, req, {
-        workspaceId: targetWorkspaceId,
-        entityType: 'topic',
-        entityId: created!.id,
-        action: 'create_topic',
-        afterState: created,
+      const created = await db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(topics)
+          .values({
+            workspaceId: targetWorkspaceId,
+            slug: input.slug,
+            label: input.label,
+            category: input.category,
+            keywords: input.keywords,
+            enabled: input.enabled,
+          })
+          .returning();
+
+        await auditAdminMutation(tx, req, {
+          workspaceId: targetWorkspaceId,
+          entityType: 'topic',
+          entityId: inserted!.id,
+          action: 'create_topic',
+          afterState: inserted,
+        });
+
+        return inserted;
       });
 
       res.status(201).json({ topic: created });
@@ -86,33 +89,35 @@ export function createTopicsAdminRouter(deps: AppDependencies): Router {
       const wsId = req.auth!.activeWorkspace.workspaceId;
       const topicId = requireParam(req, 'topicId');
 
-      const [existing] = await db.select().from(topics).where(eq(topics.id, topicId)).limit(1);
-      if (!existing) {
-        throw ApiError.notFound(API_ERROR_CODES.TOPIC_NOT_FOUND, 'Topic not found.');
-      }
+      await db.transaction(async (tx) => {
+        const [existing] = await tx.select().from(topics).where(eq(topics.id, topicId)).limit(1);
+        if (!existing) {
+          throw ApiError.notFound(API_ERROR_CODES.TOPIC_NOT_FOUND, 'Topic not found.');
+        }
 
-      if (existing.workspaceId === null && !req.auth!.user.isOpsAdmin) {
-        throw ApiError.forbidden(
-          API_ERROR_CODES.FORBIDDEN_OPS_ADMIN_REQUIRED,
-          'Only Ops Admins may delete global canonical topics.',
-        );
-      }
+        if (existing.workspaceId === null && !req.auth!.user.isOpsAdmin) {
+          throw ApiError.forbidden(
+            API_ERROR_CODES.FORBIDDEN_OPS_ADMIN_REQUIRED,
+            'Only Ops Admins may delete global canonical topics.',
+          );
+        }
 
-      if (existing.workspaceId !== null && existing.workspaceId !== wsId) {
-        throw ApiError.forbidden(
-          API_ERROR_CODES.FORBIDDEN,
-          'Cross-workspace topic access denied.',
-        );
-      }
+        if (existing.workspaceId !== null && existing.workspaceId !== wsId) {
+          throw ApiError.forbidden(
+            API_ERROR_CODES.FORBIDDEN,
+            'Cross-workspace topic access denied.',
+          );
+        }
 
-      await db.delete(topics).where(eq(topics.id, topicId));
+        await tx.delete(topics).where(eq(topics.id, topicId));
 
-      await auditAdminMutation(db, req, {
-        workspaceId: existing.workspaceId,
-        entityType: 'topic',
-        entityId: topicId,
-        action: 'delete_topic',
-        beforeState: existing,
+        await auditAdminMutation(tx, req, {
+          workspaceId: existing.workspaceId,
+          entityType: 'topic',
+          entityId: topicId,
+          action: 'delete_topic',
+          beforeState: existing,
+        });
       });
 
       res.json({ ok: true });

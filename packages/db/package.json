@@ -15,8 +15,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx src/migrate.ts",
-    "db:seed": "tsx src/seed.ts",
+    "db:migrate": "node src/migrate.ts",
+    "db:seed": "node src/seed.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -30,7 +30,6 @@
     "@types/node": "^22.13.10",
     "@types/pg": "^8.11.11",
     "drizzle-kit": "^0.30.5",
-    "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.0.8"
   }

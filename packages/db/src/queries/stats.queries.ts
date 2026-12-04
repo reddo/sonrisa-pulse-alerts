@@ -3,14 +3,14 @@ import type {
   PipelineFunnelStats,
   SourceGovernanceStats,
 } from '@sonrisa/shared';
-import type { DbClient } from '../client.js';
+import type { DbClient } from '../client.ts';
 import {
   alertDispatches,
   canonicalEvents,
   dedupGroups,
   linkClicks,
   sources,
-} from '../schema.js';
+} from '../schema.ts';
 
 export interface GovernanceStatsQueryOptions {
   workspaceId: string;

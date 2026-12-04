@@ -1,9 +1,11 @@
 import pg from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { resolveServiceUrls } from '@sonrisa/shared';
-import * as schema from './schema.js';
+import * as schema from './schema.ts';
 
 export type DbClient = NodePgDatabase<typeof schema>;
+export type DbTransaction = Parameters<Parameters<DbClient['transaction']>[0]>[0];
+export type DbExecutor = DbClient | DbTransaction;
 export type DbPool = pg.Pool;
 
 export interface DatabaseConnection {
@@ -19,7 +21,14 @@ export function createDatabaseConnection(connectionString?: string): DatabaseCon
   const pool = new pg.Pool({
     connectionString: url,
     max: 15,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
   });
+
+  pool.on('error', (err) => {
+    console.error('[@sonrisa/db] Idle PostgreSQL pool client error:', err);
+  });
+
   const db = drizzle(pool, { schema });
 
   return {

@@ -1,7 +1,7 @@
-import type { AuthenticatedUserSession, RuntimeEnv } from '@sonrisa/shared';
+import type { RuntimeEnv } from '@sonrisa/shared';
 import type { DbClient, DbPool } from '@sonrisa/db';
-import type { ApiRuntimeConfig } from './config.js';
-import type { CookieManager } from './auth/cookies.js';
+import type { ApiRuntimeConfig } from './config.ts';
+import type { CookieManager } from './auth/cookies.ts';
 
 export interface VerifiedGoogleIdentity {
   email: string;
@@ -24,18 +24,9 @@ export interface AppDependencies {
   runtimeEnv: RuntimeEnv;
   cookies: CookieManager;
   runtimeConfig: ApiRuntimeConfig;
+  isShuttingDown?: () => boolean;
   verifyGoogleAuthorizationCode?: (
     code: string,
     redirectUri: string,
   ) => Promise<VerifiedGoogleIdentity>;
-}
-
-declare global {
-  // eslint-disable-next-line @typescript-eslint/no-namespace
-  namespace Express {
-    interface Request {
-      auth?: AuthenticatedUserSession;
-      serviceKey?: AuthenticatedServiceKey;
-    }
-  }
 }

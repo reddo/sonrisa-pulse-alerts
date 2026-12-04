@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { eq, linkClicks, trackedLinks } from '@sonrisa/db';
-import type { AppDependencies } from '../context.js';
-import { API_ERROR_CODES, ApiError } from '../errors/api-error.js';
-import { asyncHandler, requireDb, requireParam } from '../http/route-helpers.js';
+import type { AppDependencies } from '../context.ts';
+import { API_ERROR_CODES, ApiError } from '../errors/api-error.ts';
+import { asyncHandler } from '../helpers/async-handler.ts';
+import { requireParam } from '../helpers/http-params.ts';
+import { requireDb } from '../helpers/require-db.ts';
 
 /**
  * Lightweight Click Tracking (`GET /api/v1/alerts/clicks/:clickToken`)
@@ -31,7 +33,6 @@ export function createClicksRouter(deps: AppDependencies): Router {
         );
       }
 
-      // Non-blocking telemetry insert (never delays or breaks the 302 redirect)
       void db
         .insert(linkClicks)
         .values({

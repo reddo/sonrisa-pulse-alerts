@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { EffectiveUserRoleSchema } from './auth.js';
-import { EventCategorySchema } from './events.js';
-import { SourceHealthStatusSchema } from './sources.js';
+import { EffectiveUserRoleSchema } from './auth.ts';
+import { EventCategorySchema } from './events.ts';
+import { SourceHealthStatusSchema } from './sources.ts';
 
 export const AuditEntityTypeSchema = z.enum([
   'source',
@@ -14,17 +14,17 @@ export const AuditEntityTypeSchema = z.enum([
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
 
 export const AdminAuditLogEntrySchema = z.object({
-  id: z.string().uuid(),
-  actorUserId: z.string().uuid(),
-  actorEmail: z.string().email().optional(),
+  id: z.uuid(),
+  actorUserId: z.uuid(),
+  actorEmail: z.email().optional(),
   actorRole: EffectiveUserRoleSchema,
-  workspaceId: z.string().uuid().nullable(),
+  workspaceId: z.uuid().nullable(),
   entityType: AuditEntityTypeSchema,
   entityId: z.string(),
   action: z.string().min(1),
   beforeState: z.record(z.string(), z.unknown()).nullable(),
   afterState: z.record(z.string(), z.unknown()).nullable(),
-  createdAt: z.string().datetime(),
+  createdAt: z.iso.datetime({ offset: true }),
 });
 export type AdminAuditLogEntry = z.infer<typeof AdminAuditLogEntrySchema>;
 
@@ -32,30 +32,30 @@ export type AdminAuditLogEntry = z.infer<typeof AdminAuditLogEntrySchema>;
  * Per-source governance & CTR telemetry surfaced in the Admin Stats Dashboard
  */
 export const SourceGovernanceStatsSchema = z.object({
-  sourceId: z.string().uuid(),
+  sourceId: z.uuid(),
   sourceName: z.string(),
   category: EventCategorySchema,
   enabled: z.boolean(),
-  weight: z.number().int().min(1).max(10),
-  delayMinutes: z.number().int().min(0),
+  weight: z.int().min(1).max(10),
+  delayMinutes: z.int().min(0),
   redistributionAllowed: z.boolean(),
   attributionRequired: z.boolean(),
   healthStatus: SourceHealthStatusSchema,
-  rawEventsCount: z.number().int().min(0),
-  confirmedGroupsCount: z.number().int().min(0),
-  alertsDispatchedCount: z.number().int().min(0),
-  linkClicksCount: z.number().int().min(0),
+  rawEventsCount: z.int().min(0),
+  confirmedGroupsCount: z.int().min(0),
+  alertsDispatchedCount: z.int().min(0),
+  linkClicksCount: z.int().min(0),
   ctrPercent: z.number().min(0),
 });
 export type SourceGovernanceStats = z.infer<typeof SourceGovernanceStatsSchema>;
 
 export const PipelineFunnelStatsSchema = z.object({
-  rawEventsCount: z.number().int().min(0),
-  dedupGroupsCount: z.number().int().min(0),
-  confirmedGroupsCount: z.number().int().min(0),
-  dispatchesQueuedCount: z.number().int().min(0),
-  dispatchesSentCount: z.number().int().min(0),
-  dispatchesFailedCount: z.number().int().min(0),
-  totalLinkClicksCount: z.number().int().min(0),
+  rawEventsCount: z.int().min(0),
+  dedupGroupsCount: z.int().min(0),
+  confirmedGroupsCount: z.int().min(0),
+  dispatchesQueuedCount: z.int().min(0),
+  dispatchesSentCount: z.int().min(0),
+  dispatchesFailedCount: z.int().min(0),
+  totalLinkClicksCount: z.int().min(0),
 });
 export type PipelineFunnelStats = z.infer<typeof PipelineFunnelStatsSchema>;

@@ -8,15 +8,13 @@ import {
   serviceApiKeys,
 } from '@sonrisa/db';
 import { CreateServiceApiKeyInputSchema } from '@sonrisa/shared';
-import type { AppDependencies } from '../../context.js';
-import { API_ERROR_CODES, ApiError } from '../../errors/api-error.js';
-import {
-  asyncHandler,
-  auditAdminMutation,
-  parseWithSchema,
-  requireDb,
-  requireParam,
-} from '../../http/route-helpers.js';
+import type { AppDependencies } from '../../context.ts';
+import { API_ERROR_CODES, ApiError } from '../../errors/api-error.ts';
+import { asyncHandler } from '../../helpers/async-handler.ts';
+import { auditAdminMutation } from '../../helpers/audit-admin-mutation.ts';
+import { requireParam } from '../../helpers/http-params.ts';
+import { parseWithSchema } from '../../helpers/parse-with-schema.ts';
+import { requireDb } from '../../helpers/require-db.ts';
 
 export function createServiceKeysAdminRouter(deps: AppDependencies): Router {
   const router = Router();
@@ -63,31 +61,35 @@ export function createServiceKeysAdminRouter(deps: AppDependencies): Router {
       const firstChannelHint = input.scopes[0]?.split(':')[2];
       const { rawKey, keyPrefix, keyHash } = generateServiceApiKey(firstChannelHint);
 
-      const [created] = await db
-        .insert(serviceApiKeys)
-        .values({
-          name: input.name,
-          keyPrefix,
-          keyHash,
-          scopes: input.scopes,
+      const created = await db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(serviceApiKeys)
+          .values({
+            name: input.name,
+            keyPrefix,
+            keyHash,
+            scopes: input.scopes,
+            workspaceId: targetWorkspaceId,
+            createdByUserId: req.auth!.user.id,
+          })
+          .returning({
+            id: serviceApiKeys.id,
+            name: serviceApiKeys.name,
+            keyPrefix: serviceApiKeys.keyPrefix,
+            scopes: serviceApiKeys.scopes,
+            workspaceId: serviceApiKeys.workspaceId,
+            createdAt: serviceApiKeys.createdAt,
+          });
+
+        await auditAdminMutation(tx, req, {
           workspaceId: targetWorkspaceId,
-          createdByUserId: req.auth!.user.id,
-        })
-        .returning({
-          id: serviceApiKeys.id,
-          name: serviceApiKeys.name,
-          keyPrefix: serviceApiKeys.keyPrefix,
-          scopes: serviceApiKeys.scopes,
-          workspaceId: serviceApiKeys.workspaceId,
-          createdAt: serviceApiKeys.createdAt,
+          entityType: 'service_api_key',
+          entityId: inserted!.id,
+          action: 'create_service_api_key',
+          afterState: inserted,
         });
 
-      await auditAdminMutation(db, req, {
-        workspaceId: targetWorkspaceId,
-        entityType: 'service_api_key',
-        entityId: created!.id,
-        action: 'create_service_api_key',
-        afterState: created,
+        return inserted;
       });
 
       res.status(201).json({
@@ -105,44 +107,48 @@ export function createServiceKeysAdminRouter(deps: AppDependencies): Router {
       const isOps = req.auth!.user.isOpsAdmin;
       const keyId = requireParam(req, 'keyId');
 
-      const [existing] = await db
-        .select()
-        .from(serviceApiKeys)
-        .where(eq(serviceApiKeys.id, keyId))
-        .limit(1);
+      const revoked = await db.transaction(async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(serviceApiKeys)
+          .where(eq(serviceApiKeys.id, keyId))
+          .limit(1);
 
-      if (!existing) {
-        throw ApiError.notFound(
-          API_ERROR_CODES.SERVICE_KEY_NOT_FOUND,
-          'Service key not found.',
-        );
-      }
+        if (!existing) {
+          throw ApiError.notFound(
+            API_ERROR_CODES.SERVICE_KEY_NOT_FOUND,
+            'Service key not found.',
+          );
+        }
 
-      if (!isOps && existing.workspaceId !== wsId) {
-        throw ApiError.forbidden(
-          API_ERROR_CODES.FORBIDDEN,
-          'Cannot revoke global or other-workspace service keys.',
-        );
-      }
+        if (!isOps && existing.workspaceId !== wsId) {
+          throw ApiError.forbidden(
+            API_ERROR_CODES.FORBIDDEN,
+            'Cannot revoke global or other-workspace service keys.',
+          );
+        }
 
-      const [revoked] = await db
-        .update(serviceApiKeys)
-        .set({ revokedAt: new Date() })
-        .where(eq(serviceApiKeys.id, keyId))
-        .returning({
-          id: serviceApiKeys.id,
-          name: serviceApiKeys.name,
-          keyPrefix: serviceApiKeys.keyPrefix,
-          revokedAt: serviceApiKeys.revokedAt,
+        const [row] = await tx
+          .update(serviceApiKeys)
+          .set({ revokedAt: new Date() })
+          .where(eq(serviceApiKeys.id, keyId))
+          .returning({
+            id: serviceApiKeys.id,
+            name: serviceApiKeys.name,
+            keyPrefix: serviceApiKeys.keyPrefix,
+            revokedAt: serviceApiKeys.revokedAt,
+          });
+
+        await auditAdminMutation(tx, req, {
+          workspaceId: existing.workspaceId,
+          entityType: 'service_api_key',
+          entityId: keyId,
+          action: 'revoke_service_api_key',
+          beforeState: { revokedAt: existing.revokedAt },
+          afterState: { revokedAt: row?.revokedAt },
         });
 
-      await auditAdminMutation(db, req, {
-        workspaceId: existing.workspaceId,
-        entityType: 'service_api_key',
-        entityId: keyId,
-        action: 'revoke_service_api_key',
-        beforeState: { revokedAt: existing.revokedAt },
-        afterState: { revokedAt: revoked?.revokedAt },
+        return row;
       });
 
       res.json({ serviceKey: revoked });

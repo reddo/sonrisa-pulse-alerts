@@ -1,3 +1,4 @@
+import { relations } from 'drizzle-orm';
 import {
   boolean,
   index,
@@ -385,6 +386,8 @@ export const alertDispatches = pgTable(
       t.severityPriority,
       t.scheduledFor,
     ),
+    index('alert_dispatches_ws_created_idx').on(t.workspaceId, t.createdAt),
+    index('alert_dispatches_dedup_group_idx').on(t.dedupGroupId),
   ],
 );
 
@@ -463,3 +466,285 @@ export const adminAuditLogs = pgTable(
   },
   (t) => [index('admin_audit_logs_created_idx').on(t.createdAt)],
 );
+
+// ============================================================================
+// 6. Drizzle ORM Relations (per drizzle-orm-patterns)
+// ============================================================================
+
+export const workspacesRelations = relations(workspaces, ({ many }) => ({
+  members: many(workspaceMembers),
+  sessions: many(appSessions),
+  serviceApiKeys: many(serviceApiKeys),
+  sourceConfigs: many(workspaceSourceConfigs),
+  topics: many(topics),
+  channelDestinations: many(channelDestinations),
+  alertRules: many(alertRules),
+  alertDispatches: many(alertDispatches),
+  trackedLinks: many(trackedLinks),
+  linkClicks: many(linkClicks),
+  auditLogs: many(adminAuditLogs),
+}));
+
+export const usersRelations = relations(users, ({ many }) => ({
+  memberships: many(workspaceMembers, { relationName: 'memberUser' }),
+  createdMemberships: many(workspaceMembers, { relationName: 'memberCreatedBy' }),
+  sessions: many(appSessions),
+  createdServiceKeys: many(serviceApiKeys),
+  createdAlertRules: many(alertRules),
+  auditLogs: many(adminAuditLogs),
+}));
+
+export const workspaceMembersRelations = relations(workspaceMembers, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [workspaceMembers.workspaceId],
+    references: [workspaces.id],
+  }),
+  user: one(users, {
+    fields: [workspaceMembers.userId],
+    references: [users.id],
+    relationName: 'memberUser',
+  }),
+  createdByUser: one(users, {
+    fields: [workspaceMembers.createdByUserId],
+    references: [users.id],
+    relationName: 'memberCreatedBy',
+  }),
+}));
+
+export const appSessionsRelations = relations(appSessions, ({ one }) => ({
+  user: one(users, {
+    fields: [appSessions.userId],
+    references: [users.id],
+  }),
+  activeWorkspace: one(workspaces, {
+    fields: [appSessions.activeWorkspaceId],
+    references: [workspaces.id],
+  }),
+}));
+
+export const serviceApiKeysRelations = relations(serviceApiKeys, ({ one, many }) => ({
+  workspace: one(workspaces, {
+    fields: [serviceApiKeys.workspaceId],
+    references: [workspaces.id],
+  }),
+  createdByUser: one(users, {
+    fields: [serviceApiKeys.createdByUserId],
+    references: [users.id],
+  }),
+  leasedDispatches: many(alertDispatches),
+}));
+
+export const sourcesRelations = relations(sources, ({ many }) => ({
+  workspaceConfigs: many(workspaceSourceConfigs),
+  canonicalEvents: many(canonicalEvents),
+  trackedLinks: many(trackedLinks),
+  linkClicks: many(linkClicks),
+}));
+
+export const workspaceSourceConfigsRelations = relations(workspaceSourceConfigs, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [workspaceSourceConfigs.workspaceId],
+    references: [workspaces.id],
+  }),
+  source: one(sources, {
+    fields: [workspaceSourceConfigs.sourceId],
+    references: [sources.id],
+  }),
+}));
+
+export const topicsRelations = relations(topics, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [topics.workspaceId],
+    references: [workspaces.id],
+  }),
+}));
+
+export const dedupGroupsRelations = relations(dedupGroups, ({ many }) => ({
+  events: many(canonicalEvents),
+  dispatches: many(alertDispatches),
+}));
+
+export const canonicalEventsRelations = relations(canonicalEvents, ({ one, many }) => ({
+  dedupGroup: one(dedupGroups, {
+    fields: [canonicalEvents.dedupGroupId],
+    references: [dedupGroups.id],
+  }),
+  source: one(sources, {
+    fields: [canonicalEvents.sourceId],
+    references: [sources.id],
+  }),
+  dispatches: many(alertDispatches),
+  trackedLinks: many(trackedLinks),
+  linkClicks: many(linkClicks),
+}));
+
+export const channelDestinationsRelations = relations(channelDestinations, ({ one, many }) => ({
+  workspace: one(workspaces, {
+    fields: [channelDestinations.workspaceId],
+    references: [workspaces.id],
+  }),
+  ruleLinks: many(alertRuleDestinations),
+  dispatches: many(alertDispatches),
+}));
+
+export const alertRulesRelations = relations(alertRules, ({ one, many }) => ({
+  workspace: one(workspaces, {
+    fields: [alertRules.workspaceId],
+    references: [workspaces.id],
+  }),
+  createdByUser: one(users, {
+    fields: [alertRules.createdByUserId],
+    references: [users.id],
+  }),
+  destinationLinks: many(alertRuleDestinations),
+  dispatches: many(alertDispatches),
+  trackedLinks: many(trackedLinks),
+  linkClicks: many(linkClicks),
+}));
+
+export const alertRuleDestinationsRelations = relations(alertRuleDestinations, ({ one }) => ({
+  rule: one(alertRules, {
+    fields: [alertRuleDestinations.ruleId],
+    references: [alertRules.id],
+  }),
+  destination: one(channelDestinations, {
+    fields: [alertRuleDestinations.destinationId],
+    references: [channelDestinations.id],
+  }),
+}));
+
+export const alertDispatchesRelations = relations(alertDispatches, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [alertDispatches.workspaceId],
+    references: [workspaces.id],
+  }),
+  rule: one(alertRules, {
+    fields: [alertDispatches.ruleId],
+    references: [alertRules.id],
+  }),
+  dedupGroup: one(dedupGroups, {
+    fields: [alertDispatches.dedupGroupId],
+    references: [dedupGroups.id],
+  }),
+  event: one(canonicalEvents, {
+    fields: [alertDispatches.eventId],
+    references: [canonicalEvents.id],
+  }),
+  destination: one(channelDestinations, {
+    fields: [alertDispatches.destinationId],
+    references: [channelDestinations.id],
+  }),
+  leasedByKey: one(serviceApiKeys, {
+    fields: [alertDispatches.leasedByKeyId],
+    references: [serviceApiKeys.id],
+  }),
+}));
+
+export const trackedLinksRelations = relations(trackedLinks, ({ one, many }) => ({
+  event: one(canonicalEvents, {
+    fields: [trackedLinks.eventId],
+    references: [canonicalEvents.id],
+  }),
+  source: one(sources, {
+    fields: [trackedLinks.sourceId],
+    references: [sources.id],
+  }),
+  rule: one(alertRules, {
+    fields: [trackedLinks.ruleId],
+    references: [alertRules.id],
+  }),
+  workspace: one(workspaces, {
+    fields: [trackedLinks.workspaceId],
+    references: [workspaces.id],
+  }),
+  clicks: many(linkClicks),
+}));
+
+export const linkClicksRelations = relations(linkClicks, ({ one }) => ({
+  trackedLink: one(trackedLinks, {
+    fields: [linkClicks.clickToken],
+    references: [trackedLinks.clickToken],
+  }),
+  event: one(canonicalEvents, {
+    fields: [linkClicks.eventId],
+    references: [canonicalEvents.id],
+  }),
+  source: one(sources, {
+    fields: [linkClicks.sourceId],
+    references: [sources.id],
+  }),
+  rule: one(alertRules, {
+    fields: [linkClicks.ruleId],
+    references: [alertRules.id],
+  }),
+  workspace: one(workspaces, {
+    fields: [linkClicks.workspaceId],
+    references: [workspaces.id],
+  }),
+}));
+
+export const adminAuditLogsRelations = relations(adminAuditLogs, ({ one }) => ({
+  actorUser: one(users, {
+    fields: [adminAuditLogs.actorUserId],
+    references: [users.id],
+  }),
+  workspace: one(workspaces, {
+    fields: [adminAuditLogs.workspaceId],
+    references: [workspaces.id],
+  }),
+}));
+
+// ============================================================================
+// 7. Exported Inferred Row & Insert Types ($inferSelect / $inferInsert)
+// ============================================================================
+
+export type WorkspaceRow = typeof workspaces.$inferSelect;
+export type NewWorkspaceRow = typeof workspaces.$inferInsert;
+
+export type UserRow = typeof users.$inferSelect;
+export type NewUserRow = typeof users.$inferInsert;
+
+export type WorkspaceMemberRow = typeof workspaceMembers.$inferSelect;
+export type NewWorkspaceMemberRow = typeof workspaceMembers.$inferInsert;
+
+export type AppSessionRow = typeof appSessions.$inferSelect;
+export type NewAppSessionRow = typeof appSessions.$inferInsert;
+
+export type ServiceApiKeyRow = typeof serviceApiKeys.$inferSelect;
+export type NewServiceApiKeyRow = typeof serviceApiKeys.$inferInsert;
+
+export type SourceRow = typeof sources.$inferSelect;
+export type NewSourceRow = typeof sources.$inferInsert;
+
+export type WorkspaceSourceConfigRow = typeof workspaceSourceConfigs.$inferSelect;
+export type NewWorkspaceSourceConfigRow = typeof workspaceSourceConfigs.$inferInsert;
+
+export type TopicRow = typeof topics.$inferSelect;
+export type NewTopicRow = typeof topics.$inferInsert;
+
+export type DedupGroupRow = typeof dedupGroups.$inferSelect;
+export type NewDedupGroupRow = typeof dedupGroups.$inferInsert;
+
+export type CanonicalEventRow = typeof canonicalEvents.$inferSelect;
+export type NewCanonicalEventRow = typeof canonicalEvents.$inferInsert;
+
+export type ChannelDestinationRow = typeof channelDestinations.$inferSelect;
+export type NewChannelDestinationRow = typeof channelDestinations.$inferInsert;
+
+export type AlertRuleRow = typeof alertRules.$inferSelect;
+export type NewAlertRuleRow = typeof alertRules.$inferInsert;
+
+export type AlertRuleDestinationRow = typeof alertRuleDestinations.$inferSelect;
+export type NewAlertRuleDestinationRow = typeof alertRuleDestinations.$inferInsert;
+
+export type AlertDispatchRow = typeof alertDispatches.$inferSelect;
+export type NewAlertDispatchRow = typeof alertDispatches.$inferInsert;
+
+export type TrackedLinkRow = typeof trackedLinks.$inferSelect;
+export type NewTrackedLinkRow = typeof trackedLinks.$inferInsert;
+
+export type LinkClickRow = typeof linkClicks.$inferSelect;
+export type NewLinkClickRow = typeof linkClicks.$inferInsert;
+
+export type AdminAuditLogRow = typeof adminAuditLogs.$inferSelect;
+export type NewAdminAuditLogRow = typeof adminAuditLogs.$inferInsert;

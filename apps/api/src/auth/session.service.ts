@@ -10,6 +10,7 @@ import {
   workspaceMembers,
   workspaces,
   type DbClient,
+  type DbExecutor,
 } from '@sonrisa/db';
 import {
   RuntimeEnv,
@@ -37,10 +38,10 @@ export function isDevAuthBypassAllowed(env: RawEnvMap | RuntimeEnv): boolean {
 }
 
 async function loadMembershipsForEmail(
-  db: DbClient,
+  executor: DbExecutor,
   normalizedEmail: string,
 ): Promise<WorkspaceMembershipSummary[]> {
-  const rows = await db
+  return executor
     .select({
       workspaceId: workspaces.id,
       workspaceName: workspaces.name,
@@ -50,8 +51,6 @@ async function loadMembershipsForEmail(
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
     .where(eq(workspaceMembers.email, normalizedEmail));
-
-  return rows;
 }
 
 export async function provisionSessionForVerifiedIdentity(
@@ -64,93 +63,95 @@ export async function provisionSessionForVerifiedIdentity(
   },
   runtimeEnv: RuntimeEnv,
 ): Promise<{ rawSessionToken: string; expiresAt: Date; session: AuthenticatedUserSession }> {
-  const normalizedEmail = identity.email.trim().toLowerCase();
+  return db.transaction(async (tx) => {
+    const normalizedEmail = identity.email.trim().toLowerCase();
 
-  let [existingUser] = await db
-    .select()
-    .from(users)
-    .where(eq(users.email, normalizedEmail))
-    .limit(1);
+    let [existingUser] = await tx
+      .select()
+      .from(users)
+      .where(eq(users.email, normalizedEmail))
+      .limit(1);
 
-  let memberships = await loadMembershipsForEmail(db, normalizedEmail);
+    let memberships = await loadMembershipsForEmail(tx, normalizedEmail);
 
-  if (memberships.length === 0 && existingUser?.isOpsAdmin) {
-    const [firstWs] = await db.select().from(workspaces).limit(1);
-    if (firstWs) {
-      await db.insert(workspaceMembers).values({
-        workspaceId: firstWs.id,
-        email: normalizedEmail,
-        userId: existingUser.id,
-        role: 'workspace_admin',
-      });
-      memberships = await loadMembershipsForEmail(db, normalizedEmail);
+    if (memberships.length === 0 && existingUser?.isOpsAdmin) {
+      const [firstWs] = await tx.select().from(workspaces).limit(1);
+      if (firstWs) {
+        await tx.insert(workspaceMembers).values({
+          workspaceId: firstWs.id,
+          email: normalizedEmail,
+          userId: existingUser.id,
+          role: 'workspace_admin',
+        });
+        memberships = await loadMembershipsForEmail(tx, normalizedEmail);
+      }
     }
-  }
 
-  if (memberships.length === 0) {
-    throw new AccessNotProvisionedError(normalizedEmail);
-  }
+    if (memberships.length === 0) {
+      throw new AccessNotProvisionedError(normalizedEmail);
+    }
 
-  const now = new Date();
-  if (!existingUser) {
-    const [created] = await db
-      .insert(users)
-      .values({
-        email: normalizedEmail,
-        googleSub: identity.googleSub ?? null,
-        name: identity.name ?? normalizedEmail.split('@')[0] ?? null,
-        avatarUrl: identity.avatarUrl ?? null,
-        isOpsAdmin: false,
-        lastLoginAt: now,
-      })
-      .returning();
-    existingUser = created!;
-  } else {
-    const [updated] = await db
-      .update(users)
-      .set({
-        googleSub: identity.googleSub ?? existingUser.googleSub,
-        name: identity.name ?? existingUser.name,
-        avatarUrl: identity.avatarUrl ?? existingUser.avatarUrl,
-        lastLoginAt: now,
-      })
-      .where(eq(users.id, existingUser.id))
-      .returning();
-    existingUser = updated!;
-  }
+    const now = new Date();
+    if (!existingUser) {
+      const [created] = await tx
+        .insert(users)
+        .values({
+          email: normalizedEmail,
+          googleSub: identity.googleSub ?? null,
+          name: identity.name ?? normalizedEmail.split('@')[0] ?? null,
+          avatarUrl: identity.avatarUrl ?? null,
+          isOpsAdmin: false,
+          lastLoginAt: now,
+        })
+        .returning();
+      existingUser = created!;
+    } else {
+      const [updated] = await tx
+        .update(users)
+        .set({
+          googleSub: identity.googleSub ?? existingUser.googleSub,
+          name: identity.name ?? existingUser.name,
+          avatarUrl: identity.avatarUrl ?? existingUser.avatarUrl,
+          lastLoginAt: now,
+        })
+        .where(eq(users.id, existingUser.id))
+        .returning();
+      existingUser = updated!;
+    }
 
-  await db
-    .update(workspaceMembers)
-    .set({ userId: existingUser.id })
-    .where(and(eq(workspaceMembers.email, normalizedEmail), isNull(workspaceMembers.userId)));
+    await tx
+      .update(workspaceMembers)
+      .set({ userId: existingUser.id })
+      .where(and(eq(workspaceMembers.email, normalizedEmail), isNull(workspaceMembers.userId)));
 
-  const activeWorkspace = memberships[0]!;
-  const { rawToken, tokenHash } = generateSessionToken();
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+    const activeWorkspace = memberships[0]!;
+    const { rawToken, tokenHash } = generateSessionToken();
+    const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
 
-  await db.insert(appSessions).values({
-    id: tokenHash,
-    userId: existingUser.id,
-    activeWorkspaceId: activeWorkspace.workspaceId,
-    expiresAt,
-  });
+    await tx.insert(appSessions).values({
+      id: tokenHash,
+      userId: existingUser.id,
+      activeWorkspaceId: activeWorkspace.workspaceId,
+      expiresAt,
+    });
 
-  return {
-    rawSessionToken: rawToken,
-    expiresAt,
-    session: {
-      user: {
-        id: existingUser.id,
-        email: existingUser.email,
-        name: existingUser.name,
-        avatarUrl: existingUser.avatarUrl,
-        isOpsAdmin: existingUser.isOpsAdmin,
+    return {
+      rawSessionToken: rawToken,
+      expiresAt,
+      session: {
+        user: {
+          id: existingUser.id,
+          email: existingUser.email,
+          name: existingUser.name,
+          avatarUrl: existingUser.avatarUrl,
+          isOpsAdmin: existingUser.isOpsAdmin,
+        },
+        activeWorkspace,
+        memberships,
+        devBypassEnabled: runtimeEnv.isDevAuthBypassAllowed(),
       },
-      activeWorkspace,
-      memberships,
-      devBypassEnabled: runtimeEnv.isDevAuthBypassAllowed(),
-    },
-  };
+    };
+  });
 }
 
 export async function resolveAuthenticatedSession(

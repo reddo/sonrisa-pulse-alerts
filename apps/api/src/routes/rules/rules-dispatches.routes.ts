@@ -1,11 +1,10 @@
 import { Router } from 'express';
 import { alertDispatches, alertRules, channelDestinations, desc, eq } from '@sonrisa/db';
-import type { AppDependencies } from '../../context.js';
-import {
-  asyncHandler,
-  parsePaginationLimit,
-  requireDb,
-} from '../../http/route-helpers.js';
+import { ListDispatchesQuerySchema } from '@sonrisa/shared';
+import type { AppDependencies } from '../../context.ts';
+import { asyncHandler } from '../../helpers/async-handler.ts';
+import { parseWithSchema } from '../../helpers/parse-with-schema.ts';
+import { requireDb } from '../../helpers/require-db.ts';
 
 export function createRulesDispatchesRouter(deps: AppDependencies): Router {
   const router = Router();
@@ -31,7 +30,7 @@ export function createRulesDispatchesRouter(deps: AppDependencies): Router {
     asyncHandler(async (req, res) => {
       const db = requireDb(deps);
       const wsId = req.auth!.activeWorkspace.workspaceId;
-      const limit = parsePaginationLimit(req.query.limit, 50, 200);
+      const { limit } = parseWithSchema(ListDispatchesQuerySchema, req.query);
 
       const dispatches = await db
         .select({
@@ -66,4 +65,3 @@ export function createRulesDispatchesRouter(deps: AppDependencies): Router {
 
   return router;
 }
-

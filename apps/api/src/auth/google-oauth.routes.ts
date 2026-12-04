@@ -1,21 +1,21 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import type { AppDependencies } from '../context.js';
-import { API_ERROR_CODES, ApiError } from '../errors/api-error.js';
-import { asyncHandler, requireDb } from '../http/route-helpers.js';
+import type { AppDependencies } from '../context.ts';
+import { API_ERROR_CODES, ApiError } from '../errors/api-error.ts';
+import { asyncHandler } from '../helpers/async-handler.ts';
+import { requireDb } from '../helpers/require-db.ts';
 import {
   buildGoogleAuthorizeUrl,
   verifyGoogleCodeWithLibrary,
-} from './google-oauth.service.js';
+} from './google-oauth.service.ts';
 import {
   AccessNotProvisionedError,
   provisionSessionForVerifiedIdentity,
-} from './session.service.js';
+} from './session.service.ts';
 
 export function createGoogleOAuthRouter(deps: AppDependencies): Router {
   const router = Router();
 
-  // Start Google OAuth 2.0 Authorization Code flow
   router.get(
     '/google',
     asyncHandler((_req, res) => {
@@ -38,7 +38,6 @@ export function createGoogleOAuthRouter(deps: AppDependencies): Router {
     }),
   );
 
-  // Complete Google OAuth 2.0 callback & verify pre-provisioned workspace_members
   router.get(
     '/google/callback',
     asyncHandler(async (req, res) => {
@@ -90,7 +89,6 @@ export function createGoogleOAuthRouter(deps: AppDependencies): Router {
           res.redirect(302, `${webBase}/`);
         }
       } catch (err) {
-        // Browser HTML navigations redirect to `/access-denied`; JSON requests delegate directly to ApiErrorHandler
         if (err instanceof AccessNotProvisionedError && !wantsJson) {
           res.redirect(302, `${webBase}/access-denied?email=${encodeURIComponent(err.email)}`);
           return;

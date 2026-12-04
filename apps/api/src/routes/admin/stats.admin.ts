@@ -7,13 +7,12 @@ import {
   queryGovernanceAndFunnelStats,
   users,
 } from '@sonrisa/db';
-import type { AppDependencies } from '../../context.js';
-import { requireOpsAdmin } from '../../auth/middleware.js';
-import {
-  asyncHandler,
-  parsePaginationLimit,
-  requireDb,
-} from '../../http/route-helpers.js';
+import { AdminStatsQuerySchema, AuditLogsQuerySchema } from '@sonrisa/shared';
+import type { AppDependencies } from '../../context.ts';
+import { requireOpsAdmin } from '../../auth/middleware.ts';
+import { asyncHandler } from '../../helpers/async-handler.ts';
+import { parseWithSchema } from '../../helpers/parse-with-schema.ts';
+import { requireDb } from '../../helpers/require-db.ts';
 
 export function createStatsAdminRouter(deps: AppDependencies): Router {
   const router = Router();
@@ -41,9 +40,10 @@ export function createStatsAdminRouter(deps: AppDependencies): Router {
     '/stats',
     asyncHandler(async (req, res) => {
       const db = requireDb(deps);
+      const query = parseWithSchema(AdminStatsQuerySchema, req.query);
       const stats = await queryGovernanceAndFunnelStats(db, {
         workspaceId: req.auth!.activeWorkspace.workspaceId,
-        globalScope: req.auth!.user.isOpsAdmin && req.query.scope === 'global',
+        globalScope: req.auth!.user.isOpsAdmin && query.scope === 'global',
       });
       res.json(stats);
     }),
@@ -54,7 +54,7 @@ export function createStatsAdminRouter(deps: AppDependencies): Router {
     requireOpsAdmin,
     asyncHandler(async (req, res) => {
       const db = requireDb(deps);
-      const limit = parsePaginationLimit(req.query.limit, 100, 250);
+      const { limit } = parseWithSchema(AuditLogsQuerySchema, req.query);
 
       const auditLogs = await db
         .select({

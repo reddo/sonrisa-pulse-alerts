@@ -1,14 +1,16 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { appSessions, eq, sha256Hex } from '@sonrisa/db';
-import type { AppDependencies } from '../context.js';
-import { API_ERROR_CODES, ApiError } from '../errors/api-error.js';
-import { asyncHandler, parseWithSchema, requireDb } from '../http/route-helpers.js';
-import { createRequireAuth } from './middleware.js';
-import { resolveAuthenticatedSession } from './session.service.js';
+import type { AppDependencies } from '../context.ts';
+import { API_ERROR_CODES, ApiError } from '../errors/api-error.ts';
+import { asyncHandler } from '../helpers/async-handler.ts';
+import { parseWithSchema } from '../helpers/parse-with-schema.ts';
+import { requireDb } from '../helpers/require-db.ts';
+import { createRequireAuth } from './middleware.ts';
+import { resolveAuthenticatedSession } from './session.service.ts';
 
 const SwitchWorkspaceBodySchema = z.object({
-  workspaceId: z.string().uuid(),
+  workspaceId: z.uuid(),
 });
 
 export function createSessionRouter(deps: AppDependencies): Router {

@@ -1,6 +1,6 @@
 import type { AuditEntityType, EffectiveUserRole } from '@sonrisa/shared';
-import type { DbClient } from './client.js';
-import { adminAuditLogs } from './schema.js';
+import type { DbExecutor } from './client.ts';
+import { adminAuditLogs } from './schema.ts';
 
 export interface RecordAuditLogInput {
   actorUserId: string;
@@ -14,7 +14,7 @@ export interface RecordAuditLogInput {
 }
 
 export async function recordAdminAuditLog(
-  db: Pick<DbClient, 'insert'>,
+  db: Pick<DbExecutor, 'insert'>,
   input: RecordAuditLogInput,
 ): Promise<void> {
   await db.insert(adminAuditLogs).values({

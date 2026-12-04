@@ -2,19 +2,20 @@ import { describe, expect, it, vi } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { ENV_KEYS, NODE_ENVIRONMENTS, RuntimeEnv } from '@sonrisa/shared';
-import { CookieManager } from '../src/auth/cookies.js';
+import { createCookieManager } from '../src/auth/cookies.ts';
 import {
   AccessNotProvisionedError,
   isDevAuthBypassAllowed,
-} from '../src/auth/session.service.js';
-import { API_ERROR_CODES, ApiError } from '../src/errors/api-error.js';
-import { ApiErrorHandler } from '../src/errors/error-handler.js';
+} from '../src/auth/session.service.ts';
+import { API_ERROR_CODES, ApiError } from '../src/errors/api-error.ts';
+import { createApiErrorHandler } from '../src/errors/error-handler.ts';
 import {
   canReportOutcome,
   hasConsumeScopeForChannel,
-} from '../src/integrations/integrations.routes.js';
+} from '../src/integrations/integrations.routes.ts';
+import { validateRequest } from '../src/middleware/validate-request.ts';
 
-describe('@sonrisa/api RuntimeEnv, CookieManager & service-token scope guards', () => {
+describe('@sonrisa/api RuntimeEnv, createCookieManager, validateRequest & scope guards', () => {
   it('evaluates environment constants and blocks AUTH_DEV_BYPASS in production via RuntimeEnv', () => {
     const devEnv = RuntimeEnv.from({
       [ENV_KEYS.NODE_ENV]: NODE_ENVIRONMENTS.DEVELOPMENT,
@@ -33,11 +34,11 @@ describe('@sonrisa/api RuntimeEnv, CookieManager & service-token scope guards', 
     expect(isDevAuthBypassAllowed(prodEnv)).toBe(false);
   });
 
-  it('sets secure cookie flag strictly from RuntimeEnv.isProduction() via CookieManager', () => {
+  it('sets secure cookie flag strictly from RuntimeEnv.isProduction() via createCookieManager', () => {
     const resSpy = { cookie: vi.fn(), clearCookie: vi.fn() } as unknown as Response;
     const expires = new Date('2027-01-01T00:00:00Z');
 
-    const devCookies = new CookieManager(
+    const devCookies = createCookieManager(
       RuntimeEnv.from({ [ENV_KEYS.NODE_ENV]: NODE_ENVIRONMENTS.DEVELOPMENT }),
     );
     devCookies.setSession(resSpy, 'spa_sess_dev', expires);
@@ -47,7 +48,7 @@ describe('@sonrisa/api RuntimeEnv, CookieManager & service-token scope guards', 
       expect.objectContaining({ secure: false, httpOnly: true, sameSite: 'lax' }),
     );
 
-    const prodCookies = new CookieManager(
+    const prodCookies = createCookieManager(
       RuntimeEnv.from({ [ENV_KEYS.NODE_ENV]: NODE_ENVIRONMENTS.PRODUCTION }),
     );
     prodCookies.setSession(resSpy, 'spa_sess_prod', expires);
@@ -76,7 +77,7 @@ describe('@sonrisa/api RuntimeEnv, CookieManager & service-token scope guards', 
     expect(canReportOutcome(wildcardScopes, 'teams')).toBe(true);
   });
 
-  it('normalizes ApiError, ZodError, AccessNotProvisionedError, and masks 500s in production via ApiErrorHandler', () => {
+  it('normalizes ApiError, ZodError (with Zod 4 fieldErrors), AccessNotProvisionedError, and masks 500s in production', () => {
     const createMockRes = () => {
       const json = vi.fn();
       const status = vi.fn(() => ({ json }));
@@ -85,7 +86,7 @@ describe('@sonrisa/api RuntimeEnv, CookieManager & service-token scope guards', 
     const req = { method: 'GET', originalUrl: '/api/v1/auth/google' } as Request;
     const next = vi.fn() as unknown as NextFunction;
 
-    const prodHandler = new ApiErrorHandler(
+    const prodHandler = createApiErrorHandler(
       RuntimeEnv.from({ [ENV_KEYS.NODE_ENV]: NODE_ENVIRONMENTS.PRODUCTION }),
       { error: vi.fn() },
     );
@@ -123,15 +124,20 @@ describe('@sonrisa/api RuntimeEnv, CookieManager & service-token scope guards', 
       }),
     );
 
-    // 3. ZodError -> 400 VALIDATION_ERROR
+    // 3. ZodError -> 400 VALIDATION_ERROR with Zod 4 flattened fieldErrors
     const r3 = createMockRes();
-    const badParse = z.object({ email: z.string().email() }).safeParse({ email: 'not-an-email' });
+    const badParse = z.object({ email: z.email() }).safeParse({ email: 'not-an-email' });
     if (!badParse.success) {
       prodHandler.handle(badParse.error, req, r3.res, next);
     }
     expect(r3.status).toHaveBeenCalledWith(400);
     expect(r3.json).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'VALIDATION_ERROR' }),
+      expect.objectContaining({
+        code: 'VALIDATION_ERROR',
+        fieldErrors: expect.objectContaining({
+          email: expect.any(Array),
+        }),
+      }),
     );
 
     // 4. Unexpected Error -> masks internal message in production
@@ -142,5 +148,27 @@ describe('@sonrisa/api RuntimeEnv, CookieManager & service-token scope guards', 
       code: 'INTERNAL_SERVER_ERROR',
       error: 'Unexpected server error',
     });
+  });
+
+  it('validates request payloads via validateRequest middleware', async () => {
+    const middleware = validateRequest({
+      body: z.object({ email: z.email() }),
+    });
+
+    const badNext = vi.fn();
+    await middleware(
+      { body: { email: 'bad' } } as Request,
+      {} as Response,
+      badNext as unknown as NextFunction,
+    );
+    expect(badNext).toHaveBeenCalledWith(expect.any(ApiError));
+
+    const goodNext = vi.fn();
+    await middleware(
+      { body: { email: 'ops@sonrisa.dev' } } as Request,
+      {} as Response,
+      goodNext as unknown as NextFunction,
+    );
+    expect(goodNext).toHaveBeenCalledWith();
   });
 });

@@ -9,24 +9,17 @@ import {
   ClaimDispatchesRequestSchema,
   ReportDispatchOutcomeSchema,
 } from '@sonrisa/shared';
-import type { AppDependencies } from '../context.js';
-import { API_ERROR_CODES, ApiError } from '../errors/api-error.js';
-import {
-  asyncHandler,
-  parseWithSchema,
-  requireDb,
-  requireParam,
-} from '../http/route-helpers.js';
-import { canReportOutcome, hasConsumeScopeForChannel } from './scopes.js';
+import type { AppDependencies } from '../context.ts';
+import { API_ERROR_CODES, ApiError } from '../errors/api-error.ts';
+import { asyncHandler } from '../helpers/async-handler.ts';
+import { requireParam } from '../helpers/http-params.ts';
+import { parseWithSchema } from '../helpers/parse-with-schema.ts';
+import { requireDb } from '../helpers/require-db.ts';
+import { canReportOutcome, hasConsumeScopeForChannel } from './scopes.ts';
 
 export function createIntegrationDispatchesRouter(deps: AppDependencies): Router {
   const router = Router();
 
-  /**
-   * POST /api/v1/integrations/dispatches/claim
-   * Atomically leases due dispatches for `channelType` via `@sonrisa/db`'s
-   * Drizzle `FOR UPDATE SKIP LOCKED` query module.
-   */
   router.post(
     '/dispatches/claim',
     asyncHandler(async (req, res) => {
@@ -56,11 +49,6 @@ export function createIntegrationDispatchesRouter(deps: AppDependencies): Router
     }),
   );
 
-  /**
-   * POST /api/v1/integrations/dispatches/:dispatchId/report
-   * Records `sent`, schedules exponential backoff for `retryable_failure`,
-   * or flags broken destinations on `permanent_failure`.
-   */
   router.post(
     '/dispatches/:dispatchId/report',
     asyncHandler(async (req, res) => {
@@ -100,4 +88,3 @@ export function createIntegrationDispatchesRouter(deps: AppDependencies): Router
 
   return router;
 }
-

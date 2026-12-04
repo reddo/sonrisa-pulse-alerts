@@ -1,6 +1,10 @@
-export interface RawEnvMap {
-  [key: string]: string | undefined;
-}
+import {
+  expandEnvPlaceholders,
+  type RawEnvMap,
+} from './helpers/expand-env-placeholders.ts';
+import { parsePort } from './helpers/parse-port.ts';
+
+export { expandEnvPlaceholders, parsePort, type RawEnvMap };
 
 /**
  * Canonical runtime environment identifiers (no magic 'production' / 'development' strings)
@@ -79,17 +83,6 @@ const DEFAULT_WEB_PORT = 5173;
 const DEFAULT_POSTGRES_PORT = 5432;
 const DEFAULT_SESSION_COOKIE_NAME = 'sonrisa_session';
 
-export function parsePort(raw: string | undefined, label: string): number | undefined {
-  if (raw === undefined || raw.trim() === '') {
-    return undefined;
-  }
-  const parsed = Number(raw.trim());
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-    throw new Error(`Invalid ${label}: "${raw}". Expected an integer between 1 and 65535.`);
-  }
-  return parsed;
-}
-
 function nonEmpty(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   const trimmed = value.trim();
@@ -97,14 +90,7 @@ function nonEmpty(value: string | undefined): string | undefined {
 }
 
 /**
- * Expands `${VAR}` placeholders in an env string if present.
- */
-export function expandEnvPlaceholders(value: string, env: RawEnvMap): string {
-  return value.replace(/\$\{([A-Z0-9_]+)\}/gi, (_match, key: string) => env[key] ?? '');
-}
-
-/**
- * Utility class encapsulating environment mode checks (`isProduction()`, `isDevelopment()`,
+ * Encapsulates environment mode checks (`isProduction()`, `isDevelopment()`,
  * `isTest()`), typed variable lookups via `ENV_KEYS`, and service URL resolution.
  */
 export class RuntimeEnv {

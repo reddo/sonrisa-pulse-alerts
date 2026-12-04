@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev:ingest": "tsx watch src/ingest/main.ts",
-    "dev:evaluation": "tsx watch src/evaluation/main.ts",
-    "dev:email": "tsx watch src/integrations/email/main.ts",
-    "dev:slack": "tsx watch src/integrations/slack/main.ts",
+    "dev:ingest": "node --watch src/ingest/main.ts",
+    "dev:evaluation": "node --watch src/evaluation/main.ts",
+    "dev:email": "node --watch src/integrations/email/main.ts",
+    "dev:slack": "node --watch src/integrations/slack/main.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
@@ -19,11 +19,10 @@
     "dotenv": "^16.4.7",
     "fast-xml-parser": "^5.0.9",
     "resend": "^4.1.2",
-    "zod": "^3.24.2"
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
-    "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.0.8"
   }

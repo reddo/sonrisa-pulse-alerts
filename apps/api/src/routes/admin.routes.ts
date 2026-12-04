@@ -1,13 +1,13 @@
 import { Router } from 'express';
-import type { AppDependencies } from '../context.js';
-import { createRequireAuth, requireWorkspaceAdmin } from '../auth/middleware.js';
-import { createChannelsAdminRouter } from './admin/channels.admin.js';
-import { createMembersAdminRouter } from './admin/members.admin.js';
-import { createServiceKeysAdminRouter } from './admin/service-keys.admin.js';
-import { createSimulatorAdminRouter } from './admin/simulator.admin.js';
-import { createSourcesAdminRouter } from './admin/sources.admin.js';
-import { createStatsAdminRouter } from './admin/stats.admin.js';
-import { createTopicsAdminRouter } from './admin/topics.admin.js';
+import type { AppDependencies } from '../context.ts';
+import { createRequireAuth, requireWorkspaceAdmin } from '../auth/middleware.ts';
+import { createChannelsAdminRouter } from './admin/channels.admin.ts';
+import { createMembersAdminRouter } from './admin/members.admin.ts';
+import { createServiceKeysAdminRouter } from './admin/service-keys.admin.ts';
+import { createSimulatorAdminRouter } from './admin/simulator.admin.ts';
+import { createSourcesAdminRouter } from './admin/sources.admin.ts';
+import { createStatsAdminRouter } from './admin/stats.admin.ts';
+import { createTopicsAdminRouter } from './admin/topics.admin.ts';
 
 export function createAdminRouter(deps: AppDependencies): Router {
   const router = Router();

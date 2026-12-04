@@ -15,7 +15,7 @@ import {
   workspaces,
   type DatabaseConnection,
 } from '@sonrisa/db';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app.ts';
 
 function extractSessionCookie(setCookieHeader: string | string[] | undefined): string {
   const list = Array.isArray(setCookieHeader)
@@ -33,15 +33,18 @@ dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 let dbConn: DatabaseConnection | null = null;
 let postgresAvailable = false;
 
-try {
+{
   const probe = createDatabaseConnection();
-  const client = await probe.pool.connect();
-  await client.query('SELECT 1');
-  client.release();
-  dbConn = probe;
-  postgresAvailable = true;
-} catch {
-  postgresAvailable = false;
+  try {
+    const client = await probe.pool.connect();
+    await client.query('SELECT 1');
+    client.release();
+    dbConn = probe;
+    postgresAvailable = true;
+  } catch {
+    postgresAvailable = false;
+    await probe.close().catch(() => undefined);
+  }
 }
 
 describe.runIf(postgresAvailable)('@sonrisa/api + @sonrisa/db Step 2 integration suite', () => {

@@ -1,4 +1,6 @@
-import type { ZodIssue } from 'zod';
+import { z, type ZodError } from 'zod';
+
+export type ApiValidationIssue = ZodError['issues'][number];
 
 /**
  * Canonical API error code constants used across middleware, routes, and client responses.
@@ -49,22 +51,26 @@ export interface ApiErrorOptions {
   statusCode: number;
   code: ApiErrorCode | string;
   message: string;
-  issues?: ZodIssue[];
+  issues?: ApiValidationIssue[];
   metadata?: Record<string, unknown>;
+  cause?: unknown;
 }
 
 /**
  * Structured HTTP/domain error thrown anywhere in Express routes, middleware, or services
- * and serialized consistently by `ApiErrorHandler`.
+ * and serialized consistently by `createApiErrorHandler`.
  */
 export class ApiError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
-  public readonly issues?: ZodIssue[];
+  public readonly issues?: ApiValidationIssue[];
   public readonly metadata?: Record<string, unknown>;
 
   constructor(options: ApiErrorOptions) {
-    super(options.message);
+    super(
+      options.message,
+      options.cause !== undefined ? { cause: options.cause } : undefined,
+    );
     this.name = 'ApiError';
     this.statusCode = options.statusCode;
     this.code = options.code;
@@ -75,17 +81,35 @@ export class ApiError extends Error {
   static badRequest(
     code: ApiErrorCode | string,
     message: string,
-    issues?: ZodIssue[],
+    issues?: ApiValidationIssue[],
   ): ApiError {
     return new ApiError({ statusCode: 400, code, message, issues });
   }
 
-  static validation(issues: ZodIssue[], code: ApiErrorCode = API_ERROR_CODES.VALIDATION_ERROR): ApiError {
+  static validation(
+    zodOrIssues: ZodError | ApiValidationIssue[],
+    code: ApiErrorCode = API_ERROR_CODES.VALIDATION_ERROR,
+  ): ApiError {
+    if (Array.isArray(zodOrIssues)) {
+      return new ApiError({
+        statusCode: 400,
+        code,
+        message: 'Request validation failed.',
+        issues: zodOrIssues,
+      });
+    }
+
+    const flattened = z.flattenError(zodOrIssues);
     return new ApiError({
       statusCode: 400,
       code,
       message: 'Request validation failed.',
-      issues,
+      issues: zodOrIssues.issues,
+      metadata: {
+        formErrors: flattened.formErrors,
+        fieldErrors: flattened.fieldErrors,
+      },
+      cause: zodOrIssues,
     });
   }
 
@@ -122,4 +146,3 @@ export class ApiError extends Error {
     };
   }
 }
-

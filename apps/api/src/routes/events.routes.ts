@@ -6,20 +6,18 @@ import {
   desc,
   eq,
   inArray,
+  type CanonicalEventRow,
   type SQL,
 } from '@sonrisa/db';
 import {
-  ConfirmationStateSchema,
-  EventCategorySchema,
-  SeveritySchema,
+  ListCanonicalEventsQuerySchema,
+  ListEventGroupsQuerySchema,
 } from '@sonrisa/shared';
-import type { AppDependencies } from '../context.js';
-import { createRequireAuth } from '../auth/middleware.js';
-import {
-  asyncHandler,
-  parsePaginationLimit,
-  requireDb,
-} from '../http/route-helpers.js';
+import type { AppDependencies } from '../context.ts';
+import { createRequireAuth } from '../auth/middleware.ts';
+import { asyncHandler } from '../helpers/async-handler.ts';
+import { parseWithSchema } from '../helpers/parse-with-schema.ts';
+import { requireDb } from '../helpers/require-db.ts';
 
 export function createEventsRouter(deps: AppDependencies): Router {
   const router = Router();
@@ -31,22 +29,17 @@ export function createEventsRouter(deps: AppDependencies): Router {
     '/groups',
     asyncHandler(async (req, res) => {
       const db = requireDb(deps);
-      const limit = parsePaginationLimit(req.query.limit, 40, 100);
+      const query = parseWithSchema(ListEventGroupsQuerySchema, req.query);
       const conditions: SQL[] = [];
 
-      const catParsed = EventCategorySchema.safeParse(req.query.category);
-      if (catParsed.success) {
-        conditions.push(eq(dedupGroups.category, catParsed.data));
+      if (query.category) {
+        conditions.push(eq(dedupGroups.category, query.category));
       }
-
-      const stateParsed = ConfirmationStateSchema.safeParse(req.query.confirmationState);
-      if (stateParsed.success) {
-        conditions.push(eq(dedupGroups.confirmationState, stateParsed.data));
+      if (query.confirmationState) {
+        conditions.push(eq(dedupGroups.confirmationState, query.confirmationState));
       }
-
-      const sevParsed = SeveritySchema.safeParse(req.query.severity);
-      if (sevParsed.success) {
-        conditions.push(eq(dedupGroups.severity, sevParsed.data));
+      if (query.severity) {
+        conditions.push(eq(dedupGroups.severity, query.severity));
       }
 
       const groups = await db
@@ -54,7 +47,7 @@ export function createEventsRouter(deps: AppDependencies): Router {
         .from(dedupGroups)
         .where(conditions.length > 0 ? and(...conditions) : undefined)
         .orderBy(desc(dedupGroups.updatedAt))
-        .limit(limit);
+        .limit(query.limit);
 
       const groupIds = groups.map((g) => g.id);
       const events =
@@ -66,7 +59,7 @@ export function createEventsRouter(deps: AppDependencies): Router {
               .orderBy(desc(canonicalEvents.ingestedAt))
           : [];
 
-      const eventsByGroup = new Map<string, Array<typeof canonicalEvents.$inferSelect>>();
+      const eventsByGroup = new Map<string, CanonicalEventRow[]>();
       for (const ev of events) {
         const list = eventsByGroup.get(ev.dedupGroupId) ?? [];
         list.push(ev);
@@ -87,16 +80,14 @@ export function createEventsRouter(deps: AppDependencies): Router {
     '/',
     asyncHandler(async (req, res) => {
       const db = requireDb(deps);
-      const limit = parsePaginationLimit(req.query.limit, 50, 200);
+      const query = parseWithSchema(ListCanonicalEventsQuerySchema, req.query);
       const conditions: SQL[] = [];
 
-      const catParsed = EventCategorySchema.safeParse(req.query.category);
-      if (catParsed.success) {
-        conditions.push(eq(canonicalEvents.category, catParsed.data));
+      if (query.category) {
+        conditions.push(eq(canonicalEvents.category, query.category));
       }
-
-      if (typeof req.query.sourceId === 'string' && req.query.sourceId.trim()) {
-        conditions.push(eq(canonicalEvents.sourceId, req.query.sourceId.trim()));
+      if (query.sourceId) {
+        conditions.push(eq(canonicalEvents.sourceId, query.sourceId));
       }
 
       const events = await db
@@ -104,7 +95,7 @@ export function createEventsRouter(deps: AppDependencies): Router {
         .from(canonicalEvents)
         .where(conditions.length > 0 ? and(...conditions) : undefined)
         .orderBy(desc(canonicalEvents.ingestedAt))
-        .limit(limit);
+        .limit(query.limit);
 
       res.json({ events });
     }),

@@ -1,0 +1,29 @@
+# Version control & local editor history
+.git
+.gitignore
+.history
+.agents
+
+# Dependencies & package manager cache
+node_modules
+.pnpm-store
+
+# Build, test & log artifacts
+dist
+build
+coverage
+logs
+*.log
+*.tsbuildinfo
+
+# Secrets & local environment files (NEVER bake into container layers)
+.env*
+*.pem
+*.key
+
+# Documentation & OS metadata
+docs
+README.md
+.DS_Store
+.idea
+.vscode
