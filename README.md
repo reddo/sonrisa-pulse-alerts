@@ -124,14 +124,18 @@ pnpm db:seed
 
 ### 2. Start the Core Services
 
-Run the API and Web Dashboard in separate terminals:
+Run the API and Web Dashboard in separate terminals (ports default to `PORT=4000` and `WEB_PORT=5173` from `.env`, and can also be overridden directly in the terminal command on Windows, macOS, or Linux):
 
 ```bash
-# Terminal 1 — Express REST API (http://localhost:4000)
+# Terminal 1 — Express REST API (default http://localhost:4000)
 pnpm dev:api
+# Or override port / allowed web port directly via CLI flags:
+pnpm dev:api -- --port 4001 --web-port 5174
 
-# Terminal 2 — React + Vite Dashboard (http://localhost:5173)
+# Terminal 2 — React + Vite Dashboard (default http://localhost:5173)
 pnpm dev:web
+# Or override Vite port directly via CLI flags:
+pnpm dev:web -- --port 5174
 ```
 
 ### 3. Start Background Workers (Optional / Modular)

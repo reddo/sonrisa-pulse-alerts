@@ -4,6 +4,7 @@ import {
   ServiceTokenScopeSchema,
   evaluateConfirmationPolicy,
   matchesFlatAlertRule,
+  resolveServiceUrls,
 } from '../src/index.js';
 
 describe('@sonrisa/shared confirmation policy', () => {
@@ -147,5 +148,30 @@ describe('@sonrisa/shared flat alert rule matching', () => {
     expect(ServiceTokenScopeSchema.safeParse('integrations:consume:*').success).toBe(true);
     expect(ServiceTokenScopeSchema.safeParse('integrations:report').success).toBe(true);
     expect(ServiceTokenScopeSchema.safeParse('admin:write').success).toBe(false);
+  });
+
+  it('auto-derives URLs and databaseUrl from PORT, WEB_PORT, and POSTGRES_* without duplicated ports', () => {
+    const derived = resolveServiceUrls({
+      PORT: '4500',
+      WEB_PORT: '5200',
+      WEB_ORIGIN: '',
+      API_BASE_URL: '',
+      GOOGLE_REDIRECT_URI: '',
+      POSTGRES_USER: 'sonrisa',
+      POSTGRES_PASSWORD: 'secret',
+      POSTGRES_HOST: 'localhost',
+      POSTGRES_PORT: '5433',
+      POSTGRES_DB: 'sonrisa_pulse',
+      DATABASE_URL: '',
+    });
+
+    expect(derived).toEqual({
+      apiPort: 4500,
+      webPort: 5200,
+      apiBaseUrl: 'http://localhost:4500',
+      webOrigins: ['http://localhost:5200'],
+      googleRedirectUri: 'http://localhost:4500/api/v1/auth/google/callback',
+      databaseUrl: 'postgres://sonrisa:secret@localhost:5433/sonrisa_pulse',
+    });
   });
 });

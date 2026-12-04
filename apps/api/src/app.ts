@@ -2,13 +2,19 @@ import express, { type Express } from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { EventCategorySchema } from '@sonrisa/shared';
+import { resolveApiRuntimeConfig } from './config.js';
 
-export function createApp(): Express {
+export interface CreateAppOptions {
+  webOrigins?: string[];
+}
+
+export function createApp(options?: CreateAppOptions): Express {
   const app = express();
+  const webOrigins = options?.webOrigins ?? resolveApiRuntimeConfig().webOrigins;
 
   app.use(
     cors({
-      origin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
+      origin: webOrigins.length === 1 ? webOrigins[0] : webOrigins,
       credentials: true,
     }),
   );
