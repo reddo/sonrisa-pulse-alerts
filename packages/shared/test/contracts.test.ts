@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CreateAlertRuleInputSchema,
+  ServiceTokenScopeSchema,
+  evaluateConfirmationPolicy,
+  matchesFlatAlertRule,
+} from '../src/index.js';
+
+describe('@sonrisa/shared confirmation policy', () => {
+  it('confirms critical events immediately on 1 authoritative source (weight >= 8) or combined >= 10', () => {
+    expect(
+      evaluateConfirmationPolicy({
+        severity: 'critical',
+        sourceWeights: { usgs: 9 },
+      }),
+    ).toEqual({
+      confirmationState: 'confirmed',
+      distinctSourceCount: 1,
+      combinedWeight: 9,
+      maxSourceWeight: 9,
+    });
+
+    expect(
+      evaluateConfirmationPolicy({
+        severity: 'critical',
+        sourceWeights: { rssA: 5 },
+      }).confirmationState,
+    ).toBe('unconfirmed');
+
+    expect(
+      evaluateConfirmationPolicy({
+        severity: 'critical',
+        sourceWeights: { rssA: 5, rssB: 5 },
+      }).confirmationState,
+    ).toBe('confirmed');
+  });
+
+  it('confirms high events when combined distinct-source weight >= 10', () => {
+    expect(
+      evaluateConfirmationPolicy({
+        severity: 'high',
+        sourceWeights: { noaa: 9 },
+      }).confirmationState,
+    ).toBe('unconfirmed');
+
+    expect(
+      evaluateConfirmationPolicy({
+        severity: 'high',
+        sourceWeights: { noaa: 9, gdacs: 3 },
+      }).confirmationState,
+    ).toBe('confirmed');
+  });
+
+  it('requires >= 2 distinct sources AND combined weight >= 8 for standard events', () => {
+    // Single source with weight 10 still must wait for corroboration on standard tier
+    expect(
+      evaluateConfirmationPolicy({
+        severity: 'standard',
+        sourceWeights: { edgar: 10 },
+      }).confirmationState,
+    ).toBe('unconfirmed');
+
+    // 2 sources with combined weight 7 (< 8) remains unconfirmed
+    expect(
+      evaluateConfirmationPolicy({
+        severity: 'standard',
+        sourceWeights: { feed1: 4, feed2: 3 },
+      }).confirmationState,
+    ).toBe('unconfirmed');
+
+    // 2 sources with combined weight >= 8 confirms
+    expect(
+      evaluateConfirmationPolicy({
+        severity: 'standard',
+        sourceWeights: { feed1: 5, feed2: 4 },
+      }).confirmationState,
+    ).toBe('confirmed');
+  });
+});
+
+describe('@sonrisa/shared flat alert rule matching', () => {
+  const baseRule = {
+    enabled: true,
+    category: 'natural_disaster' as const,
+    keywordOrTopic: 'earthquake',
+    entity: null,
+    region: 'California',
+    threshold: { metric: 'magnitude', operator: 'gte' as const, value: 5.5 },
+  };
+
+  it('matches when all specified flat criteria match', () => {
+    expect(
+      matchesFlatAlertRule(baseRule, {
+        category: 'natural_disaster',
+        title: 'M 6.1 Earthquake near Northern California',
+        topics: ['seismic', 'earthquake'],
+        entities: ['earthquake'],
+        region: 'Northern California, US',
+        metrics: { magnitude: 6.1 },
+      }),
+    ).toBe(true);
+  });
+
+  it('fails when rule specifies region or threshold and incoming event lacks that field', () => {
+    expect(
+      matchesFlatAlertRule(baseRule, {
+        category: 'natural_disaster',
+        title: 'M 6.1 Earthquake',
+        topics: ['earthquake'],
+        entities: ['earthquake'],
+        region: null,
+        metrics: { magnitude: 6.1 },
+      }),
+    ).toBe(false);
+
+    expect(
+      matchesFlatAlertRule(baseRule, {
+        category: 'natural_disaster',
+        title: 'Earthquake report in California',
+        topics: ['earthquake'],
+        entities: ['earthquake'],
+        region: 'California',
+        metrics: {},
+      }),
+    ).toBe(false);
+  });
+
+  it('validates CreateAlertRuleInputSchema requires at least one filter criterion and destination', () => {
+    const invalid = CreateAlertRuleInputSchema.safeParse({
+      name: 'Empty rule',
+      destinationIds: ['550e8400-e29b-41d4-a716-446655440000'],
+    });
+    expect(invalid.success).toBe(false);
+
+    const valid = CreateAlertRuleInputSchema.safeParse({
+      name: 'BTC 5% Move',
+      category: 'market_movement',
+      entity: 'BTC',
+      threshold: { metric: 'pctChange', operator: 'abs_gte', value: 5 },
+      destinationIds: ['550e8400-e29b-41d4-a716-446655440000'],
+    });
+    expect(valid.success).toBe(true);
+  });
+
+  it('validates scoped service token scopes', () => {
+    expect(ServiceTokenScopeSchema.safeParse('integrations:consume:slack').success).toBe(true);
+    expect(ServiceTokenScopeSchema.safeParse('integrations:consume:*').success).toBe(true);
+    expect(ServiceTokenScopeSchema.safeParse('integrations:report').success).toBe(true);
+    expect(ServiceTokenScopeSchema.safeParse('admin:write').success).toBe(false);
+  });
+});
