@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createDatabaseConnection } from '@sonrisa/db';
 import { createApp } from './app.js';
 import { resolveApiRuntimeConfig } from './config.js';
 
@@ -10,10 +11,26 @@ dotenv.config();
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
 const runtimeConfig = resolveApiRuntimeConfig(process.argv.slice(2), process.env);
-const app = createApp({ webOrigins: runtimeConfig.webOrigins });
+const dbConn = createDatabaseConnection();
 
-app.listen(runtimeConfig.port, () => {
+const app = createApp({
+  db: dbConn.db,
+  pool: dbConn.pool,
+  env: process.env,
+  runtimeConfig,
+});
+
+const server = app.listen(runtimeConfig.port, () => {
   console.log(
-    `[@sonrisa/api] listening on http://localhost:${runtimeConfig.port} (CORS allowed: ${runtimeConfig.webOrigins.join(', ')})`,
+    `[@sonrisa/api] listening on ${runtimeConfig.apiBaseUrl} (CORS allowed: ${runtimeConfig.webOrigins.join(', ')})`,
   );
 });
+
+async function shutdown() {
+  server.close();
+  await dbConn.close().catch(() => undefined);
+  process.exit(0);
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
